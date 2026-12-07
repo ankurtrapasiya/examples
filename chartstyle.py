@@ -82,6 +82,8 @@ def out_dir(post):
 def save(fig, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     for ax in fig.axes:
+        # the page draws tick labels in a monospace font: measure them in one, so the margins fit them
+        ax.tick_params(labelfontfamily="DejaVu Sans Mono")
         for t in (ax.title,):
             if t.get_text() and not t.get_gid():
                 t.set_gid("chart-title")

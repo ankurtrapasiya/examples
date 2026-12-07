@@ -96,7 +96,7 @@ for name, aucs in curves.items():
     ax.plot(n, aucs[n - 1], "o", color=c, ms=5)   # the round the validation split chose
 ax.axhline(rf_auc, color=cs.GREY, ls="--", lw=1.2, label=f"random forest ({rf_auc:.3f})")
 ax.set_xlabel("Number of trees in the model")
-ax.set_ylabel("Test AUC, 2022–2023 (0.5 = coin flip, 1 = perfect)")
+ax.set_ylabel("Test AUC, 2022–2023\n(0.5 = coin flip, 1 = perfect)")
 ax.set_ylim(0.8, 0.91)                                  # the curves sit between 0.82 and 0.90
 cs.title(ax, "Test score as trees are added (dot = round chosen on validation)")
 # the scores the post quotes: rate 0.1 at 50 and 300 trees, rate 1.0 at 300

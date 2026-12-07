@@ -82,7 +82,7 @@ cs.note(ax, f"60/40 SPY/GLD: {np.sqrt(var_p):.1%}", (60, np.sqrt(var_p) * 100), 
 cs.note(ax, f"lowest risk: {sd_min:.1%}\nwith {w_min:.1%} in SPY", (100 * w_min, 100 * sd_min), (-50, -70))
 cs.note(ax, "correlation −1 touches zero", (100 * s2 / (s1 + s2), 0), (40, 14))
 ax.set_xlabel("Share of money in SPY, the rest in GLD (%)")
-ax.set_ylabel("Portfolio risk: standard deviation (% a year)")
+ax.set_ylabel("Portfolio risk:\nstandard deviation (% a year)")
 ax.legend(fontsize=9, loc="upper left")
 ax.set_ylim(0, 23)
 cs.save(fig, OUT / "portfolio-risk.svg")

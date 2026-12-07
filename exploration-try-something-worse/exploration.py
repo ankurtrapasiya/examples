@@ -83,7 +83,7 @@ for eps, (rew, opt) in results.items():
     ax1.plot(steps, 100 * opt, color=colours[eps], label=labels[eps])
 ax1.set_ylim(0, 100)
 ax1.set_xlabel("Step (one action chosen per step)")
-ax1.set_ylabel("Tasks where the best action was taken (% of 2,000)")
+ax1.set_ylabel("Tasks where the best action\nwas taken (% of 2,000)")
 cs.title(ax1, "How often each method picks the best action", 1)
 # where each chooser stands at the last step, the numbers the text compares
 for eps, dy in ((0.1, 18), (0.01, 14), (0.0, -14)):

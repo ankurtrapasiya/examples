@@ -88,8 +88,6 @@ labels = {"ret_1d": "1-day return", "ret_5d": "5-day return", "ret_20d": "20-day
 ax.barh([labels[names[i]] for i in order], perm.importances_mean[order], color=cs.MAROON,
         xerr=perm.importances_std[order], ecolor=cs.INK)
 ax.axvline(0, color=cs.INK, lw=0.6)
-# the page draws tick labels in a monospace font: measure them in one, so the left margin fits them
-ax.tick_params(axis="y", labelfontfamily="DejaVu Sans Mono")
 ax.set_xlabel("Drop in test AUC when the feature is shuffled (bar = mean of 10 shuffles, line = spread)")
 cs.title(ax, "Permutation importance: which features the forest relies on")
 # label the two bars the post compares; barh puts bar k of `order` at y = k
