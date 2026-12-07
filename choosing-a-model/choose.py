@@ -61,6 +61,9 @@ for name, m in models.items():
 p("baseline, predict the training mean", f"{rmse(yte, np.full_like(yte, ytr.mean())):.2f}")
 
 print("\n== extrapolation: a month twice as volatile as anything seen in training ==")
+outside = ((Xte < Xtr.min(axis=0)) | (Xte > Xtr.max(axis=0))).any(axis=1)
+p("test rows with a feature outside its training range", f"{outside.sum()} of {len(Xte):,}")
+p("highest vol_20d: training rows / test rows", f"{md.ANNUALISE * Xtr[:, 4].max():.0f} / {md.ANNUALISE * Xte[:, 4].max():.0f}")
 q = Xtr[np.argmax(Xtr[:, 4])].copy()
 p("the most volatile training month: vol_20d, actual next-month volatility", f"{md.ANNUALISE * q[4]:.0f}, {ytr[np.argmax(Xtr[:, 4])]:.0f}")
 p("highest next-month volatility ever seen in training", f"{ytr.max():.0f}")

@@ -58,6 +58,15 @@ print("\n== rolling one-year beta ==")
 roll = {t: r[t].rolling(252).cov(m) / m.rolling(252).var() for t in ["NVDA", "GS", "XOM", "GLD"]}
 for t, s in roll.items():
     p(f"{t}: rolling 252-day beta, min / max", f"{s.min():.2f} / {s.max():.2f}")
+# a one-year window has fewer days than the full sample, so its beta is less precise
+y, n = r["NVDA"], 252
+ses = []
+for i in range(n, len(y) + 1):
+    yw, mw = y.iloc[i - n:i], m.iloc[i - n:i]
+    bw = yw.cov(mw) / mw.var()
+    res = yw - (yw.mean() - bw * mw.mean() + bw * mw)
+    ses.append(np.sqrt(res.var(ddof=2) / ((mw - mw.mean()) ** 2).sum()))
+p("NVDA: standard error of a 252-day beta, min / max", f"{min(ses):.2f} / {max(ses):.2f}")
 
 print("\n== hedging a long NVDA book against SPY, 2024 ==")
 tr, te = r.loc[:"2023"], r.loc["2024"]

@@ -9,6 +9,7 @@ by construction, and the difference adjusted prices make.  Run:  uv run examples
 """
 import sys
 from pathlib import Path
+from statistics import NormalDist
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -44,7 +45,7 @@ p("their mean Sharpe in-sample / out-of-sample", f"{sh_tr[t_tr > 2].mean():.2f} 
 best = sh_tr.argmax()
 p("the best of 1,000: Sharpe in-sample / out-of-sample", f"{sh_tr[best]:.2f} / {sh_te[best]:+.2f}")
 p("correlation of in-sample and out-of-sample Sharpe across the 1,000", f"{np.corrcoef(sh_tr, sh_te)[0, 1]:+.3f}")
-p("Bonferroni: a single test at 5% becomes", f"{0.05 / N:.5f}; t needed about {3.9:.1f}")
+p("Bonferroni: a single test at 5% becomes", f"{0.05 / N:.5f}; t needed (one-sided) about {NormalDist().inv_cdf(1 - 0.05 / N):.1f}")
 
 print("\n== look-ahead: one missing shift ==")
 fast, slow = px["SPY"].rolling(20).mean(), px["SPY"].rolling(100).mean()
@@ -58,6 +59,7 @@ z_full = (vol - vol.mean()) / vol.std()
 z_roll = (vol - vol.expanding().mean()) / vol.expanding().std()
 p("a 'high volatility' flag (z > 1): using the full-sample mean / only past data, days flagged", f"{(z_full > 1).sum()} / {(z_roll > 1).sum()}")
 p("   first day the two flags disagree", f"{(z_full > 1).ne(z_roll > 1).idxmax().date()}")
+p("   first day the full-sample flag fires", f"{(z_full > 1).idxmax().date()}")
 
 print("\n== survivorship, built by construction ==")
 # 200 made-up stocks: random walks with a common drift and spread; the universe is formed at the END
@@ -110,7 +112,7 @@ a2.set_xlabel("Years")
 a2.set_ylabel("Value of 1 dollar (log scale)")
 a2.legend()
 
-cs.title(a3, "A volatility flag built with the full-sample mean fires before it could have", 3)
+cs.title(a3, "The same volatility flag built two ways marks different days", 3)
 a3.plot(vol.index, md.ANNUALISE * vol, color=cs.GREY, lw=1, label="SPY 20-day volatility (% a year)")
 a3.plot(vol.index, md.ANNUALISE * vol.where(z_full > 1), color=cs.MAROON, lw=1.4, label="flagged using the full 2020 to 2025 mean (leaks)")
 a3.plot(vol.index, md.ANNUALISE * vol.where(z_roll > 1), color=cs.BLUE, lw=1.4, ls=":", label="flagged using only data known so far")

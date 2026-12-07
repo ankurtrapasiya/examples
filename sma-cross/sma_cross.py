@@ -5,7 +5,7 @@
 """Numbers and chart for the post "The SMA cross: two averages, and the day they swap places".
 
 The 50-day and 200-day simple moving averages of SPY's close, every day they crossed from 2020 to
-2023, how far the price had already moved by the time each cross arrived, and how many crosses
+2025, how far the price had already moved by the time each cross arrived, and how many crosses
 Murphy's faster pairs (5/20, 10/50) produce on the same data. Concept only: no trading rule is run.
 Run:  uv run examples/sma-cross/sma_cross.py
 """
@@ -37,7 +37,7 @@ def crosses(fast, slow):
 px = md.prices(["SPY"])["SPY"]
 sma50, sma200 = px.rolling(50).mean(), px.rolling(200).mean()
 
-# --- one day by hand: the 2020 death cross ------------------------------------------------------
+# --- one day by hand: the first cross (the death cross of 16 March 2022) ------------------------------------------------------
 x = crosses(sma50, sma200)
 first = x.index[0]
 print(f"The 50/200 cross worked by hand on {first.date()}")

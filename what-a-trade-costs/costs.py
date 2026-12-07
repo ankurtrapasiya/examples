@@ -102,7 +102,7 @@ a2.set_xlabel("Order size (shares, log scale)")
 a2.set_ylabel("Average fill price (dollars)")
 a2.legend()
 
-cs.title(a3, "Two rules on SPY under four cost levels: the busy rule is the one costs kill", 3)
+cs.title(a3, "Two rules on SPY with no costs and at 0.5% a change: the busy rule is the one costs kill", 3)
 for (name, c), series in results.items():
     if c in (0.0, 0.005):
         col = cs.MAROON if "cross" in name else cs.BLUE

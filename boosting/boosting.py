@@ -49,6 +49,8 @@ print(f"stress months: {y_tr.mean():.1%} of training rows; always saying calm sc
 
 stump = DecisionTreeClassifier(max_depth=1).fit(X_tr, y_tr)
 print(f"\none stump test AUC {roc_auc_score(y_te, stump.predict_proba(X_te)[:, 1]):.3f}")
+miss = stump.predict(X_tr) != y_tr
+print(f"its mistakes on the training rows: {(miss & (y_tr == 0)).sum()} false alarms, {(miss & (y_tr == 1)).sum()} missed stress months")
 
 ada = AdaBoostClassifier(DecisionTreeClassifier(max_depth=1), n_estimators=300, learning_rate=1.0,
                          random_state=0).fit(X_tr, y_tr)
@@ -96,7 +98,7 @@ for name, aucs in curves.items():
     ax.plot(n, aucs[n - 1], "o", color=c, ms=5)   # the round the validation split chose
 ax.axhline(rf_auc, color=cs.GREY, ls="--", lw=1.2, label=f"random forest ({rf_auc:.3f})")
 ax.set_xlabel("Number of trees in the model")
-ax.set_ylabel("Test AUC, 2022–2023\n(0.5 = coin flip, 1 = perfect)")
+ax.set_ylabel("Test AUC, 2024–2025\n(0.5 = coin flip, 1 = perfect)")
 ax.set_ylim(0.8, 0.91)                                  # the curves sit between 0.82 and 0.90
 cs.title(ax, "Test score as trees are added (dot = round chosen on validation)")
 # the scores the post quotes: rate 0.1 at 50 and 300 trees, rate 1.0 at 300

@@ -102,7 +102,7 @@ d_raw = np.sqrt(((Xtr - q) ** 2).sum(1)); near_raw = np.argsort(d_raw)[:20]
 Z = (Xtr - Xtr.mean(0)) / Xtr.std(0); zq = (q - Xtr.mean(0)) / Xtr.std(0)
 d_sc = np.sqrt(((Z - zq) ** 2).sum(1)); near_sc = np.argsort(d_sc)[:20]
 a2.scatter(100 * Xtr[:, i5], md.ANNUALISE * Xtr[:, i20], s=4, color=cs.GREY, alpha=0.35, rasterized=True, label="training months")
-a2.scatter(100 * Xtr[near_raw, i5], md.ANNUALISE * Xtr[near_raw, i20], s=18, color=cs.BLUE, label="20 nearest on raw features (volatility decides everything)")
+a2.scatter(100 * Xtr[near_raw, i5], md.ANNUALISE * Xtr[near_raw, i20], s=18, color=cs.BLUE, label="20 nearest on raw features")
 a2.scatter(100 * Xtr[near_sc, i5], md.ANNUALISE * Xtr[near_sc, i20], s=18, color=cs.MAROON, marker="s", label="20 nearest on standardised features")
 a2.scatter([100 * q[i5]], [md.ANNUALISE * q[i20]], s=60, color=cs.AMBER, marker="*", zorder=4, label="the month being predicted")
 a2.set_xlabel("5-day return (%)")
