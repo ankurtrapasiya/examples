@@ -126,6 +126,7 @@ p("whole-sample volatility (% a year)", f"{r.std() * np.sqrt(252) * 100:.1f}")
 p("20-day volatility: lowest / highest (% a year)", f"{vol.min():.1f} ({vol.idxmin():%Y-%m-%d}) / {vol.max():.1f} ({vol.idxmax():%Y-%m-%d})")
 check((f"{r.std() * np.sqrt(252) * 100:.1f}", f"{vol.min():.1f}", f"{vol.max():.1f}"), ("20.9", "5.4", "93.2"))
 check(f"{vol.max() / np.sqrt(252):.1f}", "5.9")             # the same peak, per day
+check((f"{vol.idxmax():%Y-%m}", f"{vol.idxmin():%Y-%m}"), ("2020-03", "2024-07"))
 
 print("\n== trailing against centred 20-day moving average, 2020 ==")
 trail = px.rolling(20).mean()
@@ -156,10 +157,16 @@ cs.title(a1, "SPY closing price, one point per trading day", 1)
 a1.plot(px.index, px, color=cs.MAROON, lw=1.1, label="SPY closing price")
 a1.set_xlabel("Date")
 a1.set_ylabel("Price (dollars)")
+a1.set_ylim(125, 735)
+cs.note(a1, f"start ${px.iloc[0]:.0f}", (px.index[0], px.iloc[0]), (12, 42))
+cs.note(a1, f"low ${px.min():.0f}, {px.idxmin():%-d %b %Y}", (px.idxmin(), px.min()), (28, -8))
+cs.note(a1, f"end ${px.iloc[-1]:.0f}", (px.index[-1], px.iloc[-1]), (-30, 6))
 cs.title(a2, "The same days as returns: each day's change from the day before", 2)
 a2.plot(r.index, r * 100, color=cs.MAROON, lw=0.7, label="daily return")
 a2.set_xlabel("Date")
 a2.set_ylabel("Daily return (%)")
+day = pd.Timestamp("2020-03-13")                      # the day the formula works through
+cs.note(a2, f"{day:%-d %b %Y}: {r[day]:+.2%}", (day, r[day] * 100), (34, 4))
 cs.save(fig, OUT / "prices.svg")
 
 # 2. each day against the day before
@@ -168,10 +175,27 @@ cs.title(a1, f"Price against the day before's price: autocorrelation {ac_price[0
 a1.scatter(px.shift(1), px, s=6, color=cs.GREY, alpha=0.5, rasterized=True, label="one trading day")
 a1.set_xlabel("Closing price the day before (dollars)")
 a1.set_ylabel("Closing price that day (dollars)")
+ends = [px.min(), px.max()]
+a1.plot(ends, ends, color=cs.INK, lw=0.8, ls="--", label="_")
+cs.note(a1, "dashed line: same price\nas the day before", (560, 560), (24, -30), dot=False)
 cs.title(a2, f"Return against the day before's return: autocorrelation {ac_ret[0]:.3f}", 2)
 a2.scatter(r.shift(1) * 100, r * 100, s=6, color=cs.GREY, alpha=0.5, rasterized=True, label="one trading day")
 a2.set_xlabel("Return the day before (%)")
 a2.set_ylabel("Return that day (%)")
+a2.axhline(0, color=cs.INK, lw=0.6, label="_")
+a2.axvline(0, color=cs.INK, lw=0.6, label="_")
+a2.set_ylim(-14.5, 14.5)                               # room for the corner labels
+opposite = int((far & (r * r.shift(1) < 0)).sum())
+a2.scatter(r.shift(1)[far] * 100, r[far] * 100, s=22, color=cs.MAROON, zorder=4,
+           label=f"day after a move over 5%: {opposite} of {int(far.sum())} went the other way")
+for x_at, y_at, words, side in [(0.02, 0.96, "fell, then rose", "left"), (0.98, 0.04, "rose, then fell", "right")]:
+    a2.text(x_at, y_at, words, transform=a2.transAxes, ha=side, va="top" if y_at > 0.5 else "bottom",
+            fontsize=9, gid="chart-note")
+day = pd.Timestamp("2020-03-13")
+before = r.shift(1)[day]
+cs.note(a2, f"{day:%-d %b %Y}: {r[day]:+.2%}\nafter {before:+.2%}".replace("-", "\u2212"),
+        (before * 100, r[day] * 100), (30, 8), dot=False)
+a2.legend()
 cs.save(fig, OUT / "yesterday.svg")
 
 # 3. clustering
@@ -186,6 +210,10 @@ a1.axhline(-band, color=cs.INK, lw=0.8, ls="--", label=f"luck band (±{band:.2f}
 a1.set_xticks(x[::2])
 a1.set_xlabel("Lag k (trading days)")
 a1.set_ylabel("Autocorrelation (−1 to 1)")
+a1.set_ylim(-0.26, 0.52)
+cs.note(a1, f"{ac_abs[0]:.3f} at lag 1", (1 + w / 2, ac_abs[0]), (20, 24), dot=False)
+cs.note(a1, f"{ac_abs[-1]:.3f} at lag 20", (20 + w / 2, ac_abs[-1]), (-8, 30), dot=False)
+cs.note(a1, f"\u2212{abs(ac_ret[0]):.3f} at lag 1", (1 - w / 2, ac_ret[0]), (30, -10), dot=False)
 a1.legend()
 cs.title(a2, "SPY daily returns: the big moves arrive in bunches", 2)
 a2.plot(r.index, r * 100, color=cs.MAROON, lw=0.7, label="daily return")
@@ -193,6 +221,11 @@ a2.plot(vol.index, vol / np.sqrt(252), color=cs.BLUE, lw=1.2, label="typical dai
 a2.plot(vol.index, -vol / np.sqrt(252), color=cs.BLUE, lw=1.2, label="_")
 a2.set_xlabel("Date")
 a2.set_ylabel("Daily return (%)")
+a2.axvspan(pd.Timestamp("2020-03-01"), pd.Timestamp("2020-04-30"), color=cs.AMBER, alpha=0.22, lw=0,
+           label=f"March and April 2020: {int(by_month.iloc[:2].sum())} of the {int(big.sum())} biggest days")
+wide, narrow = vol.idxmax(), vol.idxmin()
+cs.note(a2, f"widest: {vol.max() / np.sqrt(252):.1f}% a day\n({vol.max():.1f}% a year)", (wide, vol.max() / np.sqrt(252)), (46, 6))
+cs.note(a2, f"narrowest, {narrow:%b %Y}:\n{vol.min():.1f}% a year", (narrow, vol.min() / np.sqrt(252)), (-6, 46))
 a2.legend()
 cs.save(fig, OUT / "clusters.svg")
 
@@ -206,5 +239,10 @@ a1.plot(centred[seg].index, centred[seg], color=cs.BLUE, label="centred average 
 a1.axvline(low, color=cs.INK, lw=0.8, ls="--")
 a1.set_xlabel("Date (2020)")
 a1.set_ylabel("Price (dollars)")
+a1.set_ylim(152, 316)                                  # room under the curves for the labels
+a1.axvspan(c_up, t_up, color=cs.AMBER, alpha=0.18, lw=0, label=f"{len(px[c_up:t_up]) - 1} trading days between the two turns")
+cs.note(a1, f"low, {low:%-d %b}", (low, px[low]), (-24, -14))
+cs.note(a1, f"{c_up:%-d %b}: centred\naverage turns up", (c_up, centred[c_up]), (16, -52))
+cs.note(a1, f"{t_up:%-d %b}: trailing\naverage turns up", (t_up, trail[t_up]), (44, -24))
 a1.legend()
 cs.save(fig, OUT / "windows.svg")

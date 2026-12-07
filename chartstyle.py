@@ -56,6 +56,20 @@ def title(ax, text, n=None):
     t.set_gid("chart-title")
 
 
+def note(ax, text, xy, xytext, dot=True):
+    """A label on the thing the post is talking about. `xy` is the point in data units; `xytext` is
+    the label's offset from it in points, and its direction decides which side the text hangs on."""
+    dx, dy = xytext
+    if dot:
+        ax.plot(*([v] for v in xy), "o", ms=4.5, color=INK, label="_", zorder=5)
+    a = ax.annotate(text, xy, xytext=xytext, textcoords="offset points", fontsize=9, zorder=6,
+                    ha="left" if dx > 0 else "right" if dx < 0 else "center",
+                    va="bottom" if dy > 0 else "top" if dy < 0 else "center",
+                    arrowprops={"arrowstyle": "-", "color": INK, "lw": 0.7, "shrinkA": 2, "shrinkB": 3})
+    a.set_gid("chart-note")
+    return a
+
+
 def out_dir(post):
     """Where a post's charts go. Inside the blog repo that is public/posts/<post>, where the site
     reads them; in the standalone examples repo, or anywhere else, it is charts/<post> next to
@@ -119,6 +133,8 @@ def _place_legends(fig):
         if pts:
             p = np.vstack(pts)
             inside = ((p[:, 0] >= box.x0) & (p[:, 0] <= box.x1) & (p[:, 1] >= box.y0) & (p[:, 1] <= box.y1)).sum()
+            # nor may it cover a label
+            inside += sum(box.overlaps(t.get_window_extent(r)) for t in ax.texts if t.get_gid() == "chart-note")
             if inside > 0:
                 ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.26),
                           ncol=min(len(handles), 2))
