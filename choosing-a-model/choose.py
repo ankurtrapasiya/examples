@@ -81,7 +81,8 @@ fig, (a1, a2, a3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
 names = list(rows)
 short = ["linear", "k-NN", "one tree", "forest", "boosting"]
 
-cs.title(a1, "Accuracy on the unseen months: the spread between models is one volatility point", 1)
+spread = max(rows[n]["rmse"] for n in names) - min(rows[n]["rmse"] for n in names)
+cs.title(a1, f"Accuracy on the unseen months: the models are {spread:.1f} volatility points apart", 1)
 a1.bar(short, [rows[n]["rmse"] for n in names], color=[cs.MAROON, cs.BLUE, cs.GREY, cs.PURPLE, cs.AMBER], width=0.55)
 a1.axhline(rmse(yte, np.full_like(yte, ytr.mean())), color=cs.GREY, lw=1, ls="--", label="baseline: predict the mean")
 for i, n in enumerate(names):

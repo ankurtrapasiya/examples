@@ -48,7 +48,7 @@ cs.title(a1, "Residuals against the prediction: a fan that widens to the right",
 a1.scatter(yhat, resid, s=6, color=cs.GREY, alpha=0.5, rasterized=True, label="one month")
 a1.axhline(0, color=cs.MAROON, lw=1, label="zero: the line is right on average")
 lo_sd, hi_sd = resid[order[:n//5]].std(), resid[order[-n//5:]].std()
-a1.text(0.02, 0.03, f"spread of the misses: {lo_sd:.2f} in the calmest fifth, {hi_sd:.2f} in the wildest",
+a1.text(0.02, 0.03, f"spread of the misses: {lo_sd:.1f} in the calmest fifth, {hi_sd:.1f} in the wildest",
         transform=a1.transAxes, ha="left", va="bottom", fontsize=9, gid="chart-note")
 a1.set_xlabel("Predicted next-month volatility (% a year)"); a1.set_ylabel("Residual: actual minus predicted"); a1.legend()
 cs.title(a2, "Residuals in time order: runs of the same sign, not a random cloud", 2)

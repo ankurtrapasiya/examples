@@ -113,7 +113,7 @@ a2.set_ylim(-0.5, 4.75)                                # room above fold 5 for i
 a2.legend()
 
 cs.title(a3, "One outlier: the squared-loss line tilts toward it, the absolute-loss line barely moves", 3)
-a3.scatter(xs, ys_out, s=14, color=cs.GREY, label="40 points, one of them wrong by 25")
+a3.scatter(xs, ys_out, s=14, color=cs.GREY, label=f"40 points, one of them {ys_out[-1] - (2 + 0.5 * xs[-1]):.0f} above the line")
 for (name, (s1, i1, s2, i2)), col in zip(fits.items(), [cs.MAROON, cs.BLUE, cs.AMBER]):
     a3.plot(xs, i2 + s2 * xs, color=col, label=f"{name.split(' (')[0]}, with the outlier: slope {s2:.2f}")
 a3.plot(xs, fits["squared loss (ordinary least squares)"][1] + fits["squared loss (ordinary least squares)"][0] * xs, color=cs.GREY, lw=1, ls="--", label="the fit without the outlier: slope 0.50")
