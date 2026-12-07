@@ -78,7 +78,8 @@ cs.note(a1, f"largest miss: {abs(yte[far] - pred[far]):.1f} points", (yte[far], 
 a1.legend()
 
 cs.title(a2, "The same probabilities, three thresholds: what each one catches and what it costs", 2)
-labels = ["caught stress months (recall)", "false alarms among calm months", "precision of a stress call"]
+# two lines each: the page sets ticks in a wider font than matplotlib measured
+labels = ["caught stress months\n(recall)", "false alarms\namong calm months", "precision of\na stress call"]
 x = np.arange(3); wdt = 0.25
 for i, (t, tn, fp, fn, tp, acc, rec, spec, prec) in enumerate(rows):
     vals = [100 * rec, 100 * fp / (fp + tn), 100 * prec]
