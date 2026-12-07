@@ -86,7 +86,10 @@ a1.bar(short, [rows[n]["rmse"] for n in names], color=[cs.MAROON, cs.BLUE, cs.GR
 a1.axhline(rmse(yte, np.full_like(yte, ytr.mean())), color=cs.GREY, lw=1, ls="--", label="baseline: predict the mean")
 for i, n in enumerate(names):
     a1.text(i, rows[n]["rmse"] + 0.1, f"{rows[n]['rmse']:.2f}", ha="center", fontsize=9)
-a1.set_ylim(6, 10.5)
+base = rmse(yte, np.full_like(yte, ytr.mean()))
+worst = max(rows[n]["rmse"] for n in names)
+a1.set_ylim(11, base + 1.2)                           # the bars' tops and the baseline both in view
+cs.note(a1, f"baseline {base:.2f}: {base - worst:.1f} points behind the worst model", (2, base), (0, -22), dot=False)
 a1.set_xlabel("Model")
 a1.set_ylabel("Test RMSE (volatility points)")
 a1.legend()

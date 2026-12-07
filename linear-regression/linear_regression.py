@@ -81,6 +81,11 @@ ax.set_xlabel("This month's volatility (% a year)")
 ax.set_ylabel("Next month's volatility (% a year)")
 cs.title(ax, "Five months of SPY: the fitted line, and each miss (dotted)", 1)
 ax.text(x.min() - 2, y.max() + 1, f"next = {b0:.1f} + {b1:.2f} x this", color=cs.MAROON, fontsize=9)
+# the worked month (20% this month) and the biggest dotted miss
+i20, big = int(np.argmin(abs(x - 20))), int(np.argmax(abs(y - yhat)))
+cs.note(ax, f"{x[i20]:.0f}% this month: {yhat[i20]:.1f}% expected", (x[i20], yhat[i20]), (24, -20))
+cs.note(ax, f"miss of {y[big] - yhat[big]:+.1f}; squared misses add to {((y - yhat) ** 2).sum():.1f}",
+        (x[big], (y[big] + yhat[big]) / 2), (-16, -10), dot=False)
 
 ax = axes[1]
 sub = tr.xs("SPY", level="ticker")
@@ -89,6 +94,9 @@ xs = np.linspace(5, 80, 2)
 for ret, ls in [(0.0, "--"), (-10.0, "-")]:
     ax.plot(xs, two.intercept_ + two.coef_[0] * xs + two.coef_[1] * ret, color=cs.MAROON, ls=ls, lw=1.2,
             label=f"last month's return {ret:+.0f}%")
+gap_x = 70
+cs.note(ax, f"fell 10%: {two.coef_[1] * -10:+.1f} points", (gap_x, two.intercept_ + two.coef_[0] * gap_x - two.coef_[1] * 10),
+        (-20, 24), dot=False)
 ax.legend(fontsize=9, loc="upper left")
 ax.set_xlabel("This month's volatility (% a year)")
 ax.set_ylabel("Next month's volatility (% a year)")

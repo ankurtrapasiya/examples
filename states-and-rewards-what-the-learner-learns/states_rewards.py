@@ -137,6 +137,10 @@ ax1.plot([pd.Timestamp(EVENING)], [x["bollinger"]], "o", color=cs.MAROON, ms=6,
 ax1.set_xlabel("Trading day (2020 to 2025)")
 ax1.set_ylabel("Bollinger position (bands at -1 and +1)")
 cs.title(ax1, "One indicator cut into four bins at its quartiles", 1)
+# the sell-off low the text names, which shares a two-bin label with a quiet close
+low_day = f["bollinger"].idxmin()
+cs.note(ax1, f"{low_day.date()}: " + f"{f['bollinger'].min():.2f}".replace("-", "\u2212"),
+        (low_day, f["bollinger"].min()), (-24, 4))
 ax1.legend()
 
 bs = [row[0] for row in rows]
@@ -148,6 +152,14 @@ ax2.set_xticks(bs)
 ax2.set_xlabel("Bins per indicator (three indicators)")
 ax2.set_ylabel("Number of states (log scale)")
 cs.title(ax2, "More bins create states faster than the days can fill them", 2)
+# the ten-bin counts the text quotes, and the five-bin peak of well-visited states
+top = rows[-1]
+cs.note(ax2, f"{top[1]:,} created", (top[0], top[1]), (-16, 4))
+cs.note(ax2, f"{top[2]:,} visited", (top[0], top[2]), (-16, -24))
+cs.note(ax2, f"{top[3]:,} with ten days or more", (top[0], top[3]), (-16, -10))
+ax2.set_ylim(bottom=4)
+peak = max(rows, key=lambda row: row[3])
+cs.note(ax2, f"{peak[3]} at {peak[0]} bins", (peak[0], peak[3]), (0, -22))
 ax2.legend()
 try:
     cs.save(fig, OUT / "states_rewards.svg")

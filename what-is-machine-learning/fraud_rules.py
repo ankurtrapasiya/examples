@@ -77,6 +77,17 @@ for n, (ax, title, pred) in enumerate([(axes[0], "Hand-written rule: amount > $1
     ax.set_ylim(-1, 25)
     ax.set_xlabel("Purchase amount ($, log scale)")
     ax.set_ylabel("Hour of day (0–24)")
+    # the two fraud shapes the text names, and the learned rules' false alarms
+    small = fraud & (X_te[:, 0] < 1000)
+    centre = lambda m: (np.median(X_te[m, 0]), np.median(X_te[m, 1]))
+    big_text = f"{(hit & ~small).sum()} big frauds caught"
+    small_text = f"{(miss & small).sum()} tiny night-time\nfrauds missed" if n == 1 else f"all {small.sum()} tiny night-time\nfrauds caught"
+    first_big = np.flatnonzero(fraud & ~small)[np.argmin(X_te[fraud & ~small, 1])]
+    cs.note(ax, big_text, (X_te[first_big, 0], X_te[first_big, 1]), (-30, 0), dot=False)
+    cs.note(ax, small_text, centre(small), (-5, 60), dot=False)
+    alarm = ~fraud & (pred == 1)
+    if alarm.any():
+        cs.note(ax, f"{alarm.sum()} false alarms", (X_te[alarm, 0][0], X_te[alarm, 1][0]), (20, -26), dot=False)
     ax.legend()
     cs.title(ax, title, n)
 cs.save(fig, OUT / "rule-vs-learned.svg")

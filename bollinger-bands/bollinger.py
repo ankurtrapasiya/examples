@@ -77,6 +77,10 @@ ax1.plot(lower[win].index, lower[win], color=cs.GREY, label="lower band (average
 ax1.set_xlabel("Date (2020)")
 ax1.set_ylabel("Price (dollars)")
 cs.title(ax1, "The bands open in the March crash and close again by summer", 1)
+# the three days of Table 1 the text walks through: the high, the low, the end of summer
+for day, side in (("2020-02-19", (-8, -50)), ("2020-03-23", (26, -10)), ("2020-08-31", (-10, -75))):
+    d = pd.Timestamp(day)
+    cs.note(ax1, f"{d:%-d %b}: bands {100 * width[d]:.1f}% wide", (d, px[d]), side)
 ax1.legend()
 
 ax2.plot(pct_b[win].index, pct_b[win], color=cs.MAROON, label="%B (0 = lower band, 1 = upper band)")
@@ -85,6 +89,12 @@ ax2.axhline(0, color=cs.GREY, lw=0.8, ls="--")
 ax2.set_xlabel("Date (2020)")
 ax2.set_ylabel("%B (fraction of the band)")
 cs.title(ax2, "Where the close sits inside the band, day by day", 2)
+late_feb = pct_b["2020-02-20":"2020-02-29"].idxmin()
+cs.note(ax2, f"{late_feb:%-d %b}: {pct_b[late_feb]:.2f}".replace("-", "\u2212"),
+        (late_feb, pct_b[late_feb]), (-16, -14))
+hand = pd.Timestamp(HAND_DAY)
+cs.note(ax2, f"{hand:%-d %b}: {pct_b[hand]:.3f}".replace("-", "\u2212"), (hand, pct_b[hand]), (24, -22))
+ax2.set_ylim(-0.45, None)
 ax2.legend()
 
 cs.save(fig, OUT / "bollinger.svg")

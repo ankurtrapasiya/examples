@@ -85,6 +85,10 @@ ax1.set_ylim(0, 100)
 ax1.set_xlabel("Step (one action chosen per step)")
 ax1.set_ylabel("Tasks where the best action was taken (% of 2,000)")
 cs.title(ax1, "How often each method picks the best action", 1)
+# where each chooser stands at the last step, the numbers the text compares
+for eps, dy in ((0.1, 18), (0.01, 14), (0.0, -14)):
+    v = 100 * results[eps][1][-1]
+    cs.note(ax1, f"{v:.0f}% at step {STEPS:,}", (STEPS, v), (-20, dy))
 ax1.legend()
 
 n = np.arange(0, 1001)
@@ -93,6 +97,9 @@ for d, c in ((0.9, cs.GREY), (0.99, cs.BLUE), (0.999, cs.MAROON)):
 ax2.set_xlabel("Steps taken")
 ax2.set_ylabel("Epsilon (share of steps that explore)")
 cs.title(ax2, "Three speeds of shrinking the random share", 2)
+# the two values the text quotes: 0.9 after fifty steps, 0.999 after a thousand
+cs.note(ax2, f"0.9: {0.9**50:.3f} after 50 steps", (50, 0.9**50), (150, 14))
+cs.note(ax2, f"0.999: {0.999**1000:.3f} after 1,000", (1000, 0.999**1000), (-16, 30))
 ax2.legend()
 
 cs.save(fig, OUT / "exploration.svg")

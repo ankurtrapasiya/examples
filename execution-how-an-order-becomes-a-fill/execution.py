@@ -121,6 +121,8 @@ ax.plot(k, vwap, marker="o", color=cs.MAROON, label="VWAP schedule, follows the 
 ax.plot(k, twap, marker="o", color=cs.BLUE, label="TWAP schedule, equal slices")
 ax.set_xticks(k)
 ax.set_ylim(0, 6_000)
+cs.note(ax, f"open: {vwap[0]:,.0f}, {vwap[0] / VOL[0]:.0%} of the volume", (1, vwap[0]), (24, 6))
+cs.note(ax, f"midday: {twap[2]:,.0f}, {twap[2] / VOL[2]:.1%} of the volume", (3, twap[2]), (16, 18))
 ax.set_xlabel("Trading interval of the made-up day (1 = the open, 6 = the close)")
 ax.set_ylabel("Shares bought in the interval")
 cs.title(ax, "Two ways to slice 20,000 shares over a made-up day", 1)
@@ -133,6 +135,8 @@ for t, c in (("NVDA", cs.MAROON), ("SPY", cs.BLUE)):
             label=f"{t}, one-day move times the square root of the days")
 ax.set_xticks(DAYS)
 ax.set_ylim(0, measured["NVDA"].max() * 1.15)
+for t, off in (("NVDA", (-20, 30)), ("SPY", (20, -26))):
+    cs.note(ax, f"{t}, 5 days: {measured[t][4]:.2f}% measured,\n{100 * r[t].std() * np.sqrt(5):.2f}% by the rule", (5, measured[t][4]), off)
 ax.set_xlabel("Days the order waits")
 ax.set_ylabel("Typical price move, one standard deviation (%)")
 cs.title(ax, "How far the price wanders while an order waits, 2020 to 2025", 2)

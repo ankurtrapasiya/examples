@@ -179,6 +179,9 @@ fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
 for ser, col, lab in ((ve, cs.BLUE, "five tickers held, 20% each"), (vs, cs.GREY, "SPY held"),
                       (v, cs.MAROON, "50/200 rule, net of 0.1% costs")):
     ax1.plot(ser.index, 10_000 * ser.values, color=col, label=lab)
+for ser, lab, off in ((ve, "five held", (6, 0)), (v, "rule", (6, 0)), (vs, "SPY", (6, 0))):
+    cs.note(ax1, f"{lab}: {10_000 * ser.iloc[-1]:,.0f}", (ser.index[-1], 10_000 * ser.iloc[-1]), off)
+ax1.set_xlim(right=ve.index[-1] + pd.Timedelta(days=400))
 ax1.set_ylabel("Value of 10,000 dollars (dollars)")
 ax1.set_xlabel("Date")
 cs.title(ax1, "What 10,000 dollars became, 2021 to 2025", 1)
@@ -187,6 +190,9 @@ ax1.legend()
 for ser, col, lab in ((dde, cs.BLUE, "five tickers held, 20% each"), (dds, cs.GREY, "SPY held"),
                       (dd, cs.MAROON, "50/200 rule, net of 0.1% costs")):
     ax2.plot(ser.index, 100 * ser.values, color=col, label=lab)
+for ser, lab, off in ((dd, "rule", (-30, -14)), (dds, "SPY", (40, 0))):
+    low = ser.idxmin()
+    cs.note(ax2, f"{lab}: {100 * ser[low]:.1f}%, {low:%-d %b %Y}".replace("-", "\u2212", 1), (low, 100 * ser[low]), off)
 ax2.set_ylabel("Fall from the highest value so far (%)")
 ax2.set_xlabel("Date")
 cs.title(ax2, "Drawdown: how far below its last peak", 2)
@@ -196,6 +202,8 @@ x = np.arange(len(T))
 ax3.bar(x - 0.2, 100 * held.values, width=0.4, color=cs.BLUE, label="slice held all the time")
 ax3.bar(x + 0.2, 100 * contrib.values, width=0.4, color=cs.MAROON, label="slice under the 50/200 rule")
 ax3.axhline(0, color=cs.GREY, lw=0.8)
+nv = list(T).index("NVDA")
+cs.note(ax3, f"NVDA: {100 * held['NVDA']:.1f}% held,\n{100 * contrib['NVDA']:.1f}% under the rule", (nv + 0.2, 100 * contrib["NVDA"]), (30, -6))
 ax3.set_xticks(x, T)
 ax3.set_xlabel("Ticker (a 20% slice each)")
 ax3.set_ylabel("Contribution to the return (% a year)")

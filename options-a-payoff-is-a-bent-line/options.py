@@ -139,6 +139,8 @@ ax.plot(S, np.maximum(S - K, 0) - C, color=cs.MAROON, label=f"Long call, strike 
 ax.plot(S, np.maximum(K - S, 0) - P, color=cs.BLUE, label=f"Long put, strike {K}, after its premium")
 ax.plot(S, S - S0, color=cs.GREY, ls="--", label="One SPY share bought today")
 ax.axhline(0, color=cs.GREY, lw=0.8)
+cs.note(ax, f"call: at most \u2212${C:.2f}", (K - 13, -C), (8, -10))
+cs.note(ax, f"call breaks even at ${K + C:.2f}", (K + C, 0), (14, -2))
 ax.set_xlabel("SPY at expiry (dollars)"); ax.set_ylabel("Profit at expiry (dollars a share)")
 ax.legend(); cs.title(ax, "A call and a put: two lines bent at the strike", 1)
 ax = axs[1]
@@ -147,6 +149,8 @@ ax.plot(S, np.minimum(S, Khi) - S0 + Cc, color=cs.MAROON, label=f"Covered call: 
 ax.plot(S, S - S0, color=cs.GREY, ls="--", label="SPY alone")
 ax.axhline(0, color=cs.GREY, lw=0.8)
 ax.set_xlabel("SPY at expiry (dollars)"); ax.set_ylabel("Profit at expiry (dollars a share)")
+cs.note(ax, f"floor: \u2212${S0 - Klo + Pp:.2f}", (Klo - 16, Klo - S0 - Pp), (0, 14))
+cs.note(ax, f"ceiling: +${Khi - S0 + Cc:.2f}", (Khi + 16, Khi - S0 + Cc), (0, -12))
 ax.legend(); cs.title(ax, "SPY with a floor, and SPY with a ceiling", 2)
 ax = axs[2]
 rank = np.arange(1, len(m) + 1)
@@ -154,5 +158,7 @@ for col, c_, name in (("spy", cs.GREY, "SPY alone"), ("put", cs.BLUE, "Protectiv
     ax.plot(rank, 100 * np.sort(m[col].to_numpy()), marker="o", ms=3, lw=0.8, color=c_, label=name)
 ax.axhline(0, color=cs.GREY, lw=0.8)
 ax.set_xlabel(f"Month, sorted from worst to best (of {len(m)})"); ax.set_ylabel("Return over the month (%)")
+for col, lab, off in (("spy", "SPY", (20, 6)), ("put", "protected", (40, -30))):
+    cs.note(ax, f"worst month, {lab}: {100 * m[col].min():.1f}%".replace("-", "\u2212"), (1, 100 * m[col].min()), off)
 ax.legend(); cs.title(ax, "Rolled every month on SPY, 2020 to 2025, sorted", 3)
 cs.save(fig, OUT / "options.svg")

@@ -75,6 +75,18 @@ for d, s in x.items():
 ax1.set_xlabel("Date")
 ax1.set_ylabel("Price (dollars)")
 cs.title(ax1, "Golden crosses (green) and death crosses (amber), 2020 to 2025", 1)
+# each cross with how far the price had already moved from its recent extreme (Table 1)
+def cross_note(ax, d, sign, off):
+    past = px.loc[:d].iloc[-120:]
+    ext = past.idxmax() if sign < 0 else past.idxmin()
+    kind, frm = ("golden", "low") if sign > 0 else ("death", "high")
+    move = f"{100 * (px[d] / px[ext] - 1):+.1f}%".replace("-", "\u2212")
+    cs.note(ax, f"{d:%b %Y} {kind} cross:\n{move} from the {frm}", (d, px[d]), off)
+    return ext
+
+
+for (d, sign), off in zip(x[:"2024"].items(), ((-20, 40), (20, -36))):
+    cross_note(ax1, d, sign, off)
 ax1.legend()
 
 win = slice("2025-01-01", "2025-09-30")
@@ -86,6 +98,10 @@ for d, s in x[win].items():
 ax2.set_xlabel("Date (2025)")
 ax2.set_ylabel("Price (dollars)")
 cs.title(ax2, "2025 up close: the death cross after the fall, the golden cross after the recovery", 2)
+for (d, sign), off in zip(x[win].items(), ((8, -36), (-6, 30))):
+    ext = cross_note(ax2, d, sign, off)
+cs.note(ax2, f"low, {ext:%-d %b}", (ext, px[ext]), (-16, -10))
+ax2.set_ylim(px[win].min() - 70, px[win].max() + 30)
 ax2.legend()
 
 cs.save(fig, OUT / "sma_cross.svg")

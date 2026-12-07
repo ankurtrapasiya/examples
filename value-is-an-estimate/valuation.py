@@ -72,8 +72,9 @@ a1.legend()
 cs.title(a2, "Gordon growth: the price of a 2 dollar dividend explodes as growth approaches the discount rate", 2)
 gs = np.linspace(0, 0.095, 200)
 a2.plot(100 * gs, 2 / (0.10 - gs), color=cs.MAROON, label="price = 2 / (10% − growth)")
-for g, lab in [(0.04, "4%: 33.33"), (0.05, "5%: 40.00"), (0.08, "8%: 100.00")]:
-    a2.scatter([100 * g], [2 / (0.10 - g)], color=cs.BLUE, zorder=3, label=f"growth {lab}" if g == 0.04 else f"_g{g}")
+for g in (0.04, 0.05, 0.08):
+    a2.scatter([100 * g], [2 / (0.10 - g)], color=cs.BLUE, zorder=3, label="worked examples" if g == 0.04 else f"_g{g}")
+    cs.note(a2, f"growth {g:.0%}: ${2 / (0.10 - g):.2f}", (100 * g, 2 / (0.10 - g)), (10, -20) if g == 0.04 else (-14, 22), dot=False)
 a2.set_ylim(0, 200)
 a2.set_xlabel("Long-run dividend growth (% a year), discount rate fixed at 10%")
 a2.set_ylabel("Price (dollars)")
@@ -82,6 +83,10 @@ a2.legend()
 cs.title(a3, "A five-year DCF: the answer against the two guesses that drive it", 3)
 for g, col in [(0.00, cs.GREY), (0.02, cs.BLUE), (0.03, cs.MAROON), (0.05, cs.AMBER)]:
     a3.plot(100 * grid_r, [sum(dcf(r=r, g_term=g)) for r in grid_r], color=col, marker="o", ms=3, label=f"long-run growth {g:.0%}")
+for r, g, dxy in [(0.10, 0.03, (30, 80)), (0.12, 0.00, (-14, -20)), (0.08, 0.05, (16, 14))]:
+    v = sum(dcf(r=r, g_term=g))
+    cs.note(a3, f"${v:,.0f}" + (" base case" if (r, g) == (0.10, 0.03) else ""), (100 * r, v), dxy, dot=False)
+a3.set_ylim(400, None)
 a3.set_xlabel("Discount rate (% a year)")
 a3.set_ylabel("Value today (dollars; the base case is 1,816)")
 a3.legend()

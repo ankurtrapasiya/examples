@@ -66,6 +66,11 @@ ax1.set_xticks(x)
 ax1.set_xlabel("Day of the episode (trading days from 2023-01-03)")
 ax1.set_ylabel("Reward (% of the position)")
 cs.title(ax1, "Ten daily rewards and their running total", 1)
+# label the worst day the text discusses and where the running total ends
+worst = int(ep.values.argmin()) + 1
+cs.note(ax1, f"day {worst}: worst day, {pct(ep.min())}".replace("-", "\u2212"), (worst, 100 * ep.min()), (30, -2))
+cs.note(ax1, f"total {pct(total)}", (DAYS, 100 * total), (-10, -24))
+ax1.set_ylim(bottom=100 * ep.min() - 0.5)
 ax1.legend()
 
 ax2.bar(x, 100 * to_go.values, color=cs.PURPLE, width=0.6, label="reward still to come from that day to day 10")
@@ -74,6 +79,10 @@ ax2.set_xticks(x)
 ax2.set_xlabel("Day of the episode (trading days from 2023-01-03)")
 ax2.set_ylabel("Reward from that day to the end (% of the position)")
 cs.title(ax2, "What the decision made on each day is answerable for", 2)
+# the two returns the text quotes: G1 (all ten days) and G6 (the last five)
+for d in (1, 6):
+    cs.note(ax2, f"G{d} = {pct(to_go.iloc[d - 1])}", (d, 100 * to_go.iloc[d - 1]), (10, 30))
+ax2.set_ylim(top=100 * to_go.max() + 1)
 ax2.legend()
 
 cs.save(fig, OUT / "episode.svg")

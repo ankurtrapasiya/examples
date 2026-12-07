@@ -122,16 +122,23 @@ cs.apply()
 fig, (a1, a2) = plt.subplots(2, 1, figsize=(8, 3.8 * 2))
 h1 = holding(best_gross)
 tr1 = h1.diff().abs().fillna(h1.iloc[0])
+gross_curve = 100 * ((1 + h1 * r).cumprod() - 1)
+net_curve = 100 * ((1 + h1 * r - COST * tr1).cumprod() - 1)
 a1.plot(100 * ((1 + r).cumprod() - 1), color=cs.GREY, label="Buy and hold SPY")
-a1.plot(100 * ((1 + h1 * r).cumprod() - 1), color=cs.BLUE, label="Hold after a down day, no costs")
-a1.plot(100 * ((1 + h1 * r - COST * tr1).cumprod() - 1), color=cs.MAROON,
-        label="Hold after a down day, 0.10% per trade")
+a1.plot(gross_curve, color=cs.BLUE, label="Hold after a down day, no costs")
+a1.plot(net_curve, color=cs.MAROON, label="Hold after a down day, 0.10% per trade")
 a1.axvline(pd.Timestamp("2023-01-01"), color=cs.INK, lw=0.8, ls="--")
 a1.text(pd.Timestamp("2022-12-01"), a1.get_ylim()[1] * 0.92, "training  ", ha="right", fontsize=9)
 a1.text(pd.Timestamp("2023-02-01"), a1.get_ylim()[1] * 0.92, "  test", ha="left", fontsize=9)
 a1.set_ylabel("Growth since January 2020 (%)")
 a1.set_xlabel("Date")
 cs.title(a1, "One rule, before and after costs", 1)
+# where the rule stood at the end of the training years, before and after costs
+end_train = gross_curve[:"2022"].index[-1]
+for curve, word, dy in ((gross_curve, "before costs", 40), (net_curve, "after costs", -30)):
+    v = curve[end_train]
+    cs.note(a1, f"2020 to 2022, {word}: " + f"{v:+.1f}%".replace("-", "\u2212"), (end_train, v), (-12, dy))
+a1.set_ylim(bottom=a1.get_ylim()[0] - 15)
 a1.legend()
 cols = [cs.MAROON if v < -0.1 else cs.GREY for v in ac.values]
 a2.bar(ac.index.astype(str), ac.values, color=cols)
@@ -139,6 +146,9 @@ a2.axhline(0, color=cs.INK, lw=0.8)
 a2.set_ylabel("Correlation with the day before")
 a2.set_xlabel("Year")
 cs.title(a2, "How much SPY's daily move reversed, by year", 2)
+# the two reversal years the text quotes, by bar position
+for i in (0, len(ac) - 1):
+    cs.note(a2, f"{ac.index[i]}: " + f"{ac.iloc[i]:.3f}".replace("-", "\u2212"), (i, ac.iloc[i]), (44 if i == 0 else -44, 0), dot=False)
 try:
     cs.save(fig, OUT / "market_env.svg")
 except OSError as e:

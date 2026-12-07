@@ -87,6 +87,12 @@ a1.legend()
 cs.title(a2, "Beta is not a constant: one-year rolling beta of four tickers", 2)
 for t, col in zip(["NVDA", "GS", "XOM", "GLD"], [cs.MAROON, cs.BLUE, cs.AMBER, cs.GREEN]):
     a2.plot(roll[t].index, roll[t], color=col, label=f"{t}")
+s = roll["NVDA"]
+cs.note(a2, f"NVDA {s.max():.2f}", (s.idxmax(), s.max()), (20, -6))
+cs.note(a2, f"NVDA {s.min():.2f}", (s.idxmin(), s.min()), (14, 44))
+s = roll["GLD"]
+cs.note(a2, f"gold {s.min():.2f}".replace("-", "\u2212"), (s.idxmin(), s.min()), (20, -14))
+a2.set_ylim(-0.6, None)
 a2.axhline(1, color=cs.GREY, lw=1, ls="--", label="beta 1: the market itself")
 a2.set_xlabel("Date (end of the one-year window)")
 a2.set_ylabel("Beta to SPY")
@@ -96,6 +102,7 @@ cs.title(a3, "2024: a long NVDA book hedged by dollars, or by beta", 3)
 for name, s, col in [("long NVDA, no hedge", long_only, cs.GREY), ("short 1 dollar of SPY per dollar of NVDA", dollar, cs.BLUE),
                      (f"short {b_a:.2f} dollars of SPY per dollar of NVDA (beta neutral)", beta_n, cs.MAROON)]:
     a3.plot(s.index, 100 * s.cumsum(), color=col, label=name)
+    cs.note(a3, f"{s.sum():+.1%}", (s.index[-1], 100 * s.sum()), (10, 0))
 a3.axhline(0, color=cs.GREY, lw=0.8)
 a3.set_xlabel("Date")
 a3.set_ylabel("Cumulative profit (% of the NVDA position)")

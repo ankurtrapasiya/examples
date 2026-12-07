@@ -59,6 +59,10 @@ a2.bar(pos + 0.2, share_sq, width=0.4, color=cs.MAROON, label="misses squared fi
 a2.set_xticks(pos, months)
 a2.set_xlabel("Month")
 a2.set_ylabel("Share of the total miss (%)")
+# the biggest miss's share, counted plain and squared
+big = int(np.argmax(np.abs(miss)))
+a2.text(big - 0.2, share_abs[big] + 1.5, f"{share_abs[big]:.0f}%", ha="center", va="bottom", fontsize=8.5, gid="chart-note")
+a2.text(big + 0.2, share_sq[big] + 1.5, f"{share_sq[big]:.0f}%", ha="center", va="bottom", fontsize=8.5, gid="chart-note")
 a2.legend()
 cs.title(a2, "Squaring hands the biggest miss most of the total", 2)
 

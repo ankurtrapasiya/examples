@@ -73,6 +73,9 @@ cs.title(ax, "Classification: will next month be a stress month?", 1)
 ax.set_xlabel("Test ticker-days, sorted by predicted probability (red = a stress month followed)")
 ax.set_ylabel("Predicted probability of a stress month")
 ax.set_ylim(0, 1)
+caught = int(((pred == 1) & (y_te == 1)).sum())
+ax.text(len(proba) * 0.75, 0.8, f"{caught} of {int(y_te.sum())} stress months\nend above the line",
+        ha="right", va="center", fontsize=9, gid="chart-note")
 
 ax = axes[1]
 ax.scatter(vol_te, v_hat, s=6, c=cs.MAROON, alpha=0.5, rasterized=True)
@@ -83,4 +86,9 @@ cs.title(ax, "Regression: how volatile will next month be?", 2)
 ax.set_xlabel("Actual volatility of the next 20 days (% a year)")
 ax.set_ylabel("Predicted volatility (% a year)")
 ax.set_xlim(lo, hi); ax.set_ylim(lo, hi)
+# the two SPY days the post forecasts by hand
+for name, row, off, sep in [("calm", calm, (24, -14), ", "), ("wild", wild, (-10, 24), ",\n")]:
+    d, t = row.index[0]
+    act, fc = row["next_vol"].iloc[0] * md.ANNUALISE, reg.predict(row[F].to_numpy())[0]
+    cs.note(ax, f"{t}, {d:%b %Y}:\nforecast {fc:.1f}%{sep}actual {act:.1f}%", (act, fc), off)
 cs.save(fig, OUT / "two-questions.svg")

@@ -72,6 +72,9 @@ a1.plot(lim, lim, color=cs.MAROON, lw=1, ls="--", label="perfect prediction")
 a1.axhline(ytr.mean(), color=cs.BLUE, lw=1, ls=":", label=f"the baseline: always predict {ytr.mean():.1f}")
 a1.set_xlabel("Actual next-month volatility (% a year)")
 a1.set_ylabel("Predicted (% a year)")
+# the largest single miss the post quotes
+far = np.argmax(np.abs(yte - pred))
+cs.note(a1, f"largest miss: {abs(yte[far] - pred[far]):.1f} points", (yte[far], pred[far]), (-6, -50))
 a1.legend()
 
 cs.title(a2, "The same probabilities, three thresholds: what each one catches and what it costs", 2)
@@ -83,6 +86,9 @@ for i, (t, tn, fp, fn, tp, acc, rec, spec, prec) in enumerate(rows):
 a2.set_xticks(x); a2.set_xticklabels(labels)
 a2.set_xlabel("Measure")
 a2.set_ylabel("Percent")
+# the two recall bars the post compares, written on top of their bars
+for i, (t, *_, rec, spec, prec) in enumerate(rows[:2]):
+    a2.text((i - 1) * wdt, 100 * rec + 1.5, f"{100 * rec:.1f}%", ha="center", va="bottom", fontsize=8, gid="chart-note")
 a2.legend()
 
 cs.title(a3, "ROC curve: every threshold at once", 3)
@@ -92,5 +98,8 @@ for t, tn, fp, fn, tp, acc, rec, spec, prec in rows:
     a3.scatter([100 * fp / (fp + tn)], [100 * rec], color=cs.BLUE, zorder=3, label=f"threshold {t}" if t == 0.5 else f"_t{t}")
 a3.set_xlabel("False alarm rate (% of calm months called stress)")
 a3.set_ylabel("Recall (% of stress months caught)")
+# name each threshold dot
+for t, tn, fp, fn, tp, acc, rec, spec, prec in rows:
+    cs.note(a3, f"{t}", (100 * fp / (fp + tn), 100 * rec), (14, -14), dot=False)
 a3.legend()
 cs.save(fig, OUT / "scoring.svg")

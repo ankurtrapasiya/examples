@@ -142,6 +142,9 @@ a1.scatter(spy.index[flip < 0], spy[flip < 0], marker="v", s=48, color=cs.AMBER,
 cs.title(a1, "The signal: buy when the fast average crosses above the slow one", 1)
 a1.set_ylabel("SPY price (dollars, adjusted)")
 a1.set_xlabel("Date")
+buy1 = spy.index[flip > 0][0]
+cs.note(a1, f"first buy, {buy1:%-d %b %Y}:\nafter {SLOW} days of warm-up", (buy1, spy[buy1]), (20, -30))
+a1.set_ylim(spy.min() * 0.6, None)
 a1.legend()
 
 eq_bh = (1 + ret).cumprod() * 10_000
@@ -153,6 +156,10 @@ a2.plot(eq_bh.index, eq_bh, color=cs.BLUE, lw=1.4, label="buy and hold")
 cs.title(a2, "What 10,000 dollars became under each rule, 2020-2025", 2)
 a2.set_ylabel("Portfolio value (dollars)")
 a2.set_xlabel("Date")
+# where each honest rule ended, the two numbers the text compares
+for eq, off in ((eq_bt, (-20, -30)), (eq_bh, (-30, 14))):
+    cs.note(a2, f"${round(eq.iloc[-1], -2):,.0f}", (eq.index[-1], eq.iloc[-1]), off)
+a2.set_ylim(None, eq_bh.max() * 1.08)
 a2.legend()
 
 a3.scatter(tr.values * 100, oos_all.values * 100, s=22, color=cs.GREY, alpha=0.8, label="one fast/slow pair", rasterized=True)
@@ -162,6 +169,9 @@ a3.axhline(100 * bh_test, color=cs.BLUE, lw=1, ls="--", label="buy and hold, 202
 cs.title(a3, f"{len(tr):,} parameter pairs: return where they were chosen vs. return afterwards", 3)
 a3.set_xlabel("Return on 2020-2023, the years the pair was chosen on (%)")
 a3.set_ylabel("Return on 2024-2025, unseen years (%)")
+cs.note(a3, f"{tr[best]:+.1%} chosen on, then {oos_all[best]:+.1%}", (tr[best] * 100, oos_all[best] * 100), (-10, 120))
+a3.text(0.98, 0.03, f"rank correlation {tr.corr(oos_all, method='spearman'):.2f}".replace("-", "\u2212"),
+        transform=a3.transAxes, ha="right", va="bottom", fontsize=9, gid="chart-note")
 a3.legend()
 
 cs.save(fig, OUT / "sma-crossover.svg")

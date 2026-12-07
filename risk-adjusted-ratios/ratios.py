@@ -112,6 +112,8 @@ fig, ax = plt.subplots(figsize=(8, 3.6))
 bins = np.linspace(-0.035, 0.05, 50) * 100
 ax.hist(skewed_up * 100, bins=bins, color=cs.MAROON, alpha=0.75, label="big gains, small losses")
 ax.hist(skewed_down * 100, bins=bins, color=cs.GREY, alpha=0.75, label="big losses, small gains")
+cs.note(ax, f"worst day {skewed_down.min():.2%}".replace("-", "\u2212"), (100 * skewed_down.min(), 0), (10, 40))
+cs.note(ax, f"best day {skewed_up.max():+.2%}", (100 * skewed_up.max(), 0), (-10, 40))
 ax.set_xlabel("Daily return (%)")
 ax.set_ylabel("Number of days (of 252)")
 cs.title(ax, "Two made-up funds with the same mean, standard deviation and Sharpe ratio")

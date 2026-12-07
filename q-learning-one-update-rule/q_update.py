@@ -101,6 +101,10 @@ ax1.axhline(target, color=cs.GREY, lw=0.8, ls="--", label="_target")
 ax1.set_xlabel("Number of updates of the same cell (same target each time)")
 ax1.set_ylabel("Estimate in the cell (% of the position)")
 cs.title(ax1, "One cell moved towards one fixed target, again and again", 1)
+# the text's number: at 0.2, ten updates still leave this share of the gap open
+a0 = ALPHAS[0]
+cs.note(ax1, f"learning rate {a0}: {100 * (1 - a0) ** N:.1f}% of the gap left",
+        (N, old + (target - old) * (1 - (1 - a0) ** N)), (-10, 28))
 ax1.legend()
 
 days = np.arange(0, DAYS + 1)
@@ -112,6 +116,13 @@ ax2.set_xticks(days)
 ax2.set_xlabel("Day of the episode (0 = before the first update)")
 ax2.set_ylabel("Estimate in the cell (% of the position)")
 cs.title(ax2, "The same cell fed the ten daily targets of January 2023", 2)
+# the swing at 0.9 the text quotes, and where each learning rate ends
+fast, slow = paths[0.9], paths[0.2]
+cs.note(ax2, f"rate 0.9, day 3: {fast[3]:.2f}".replace("-", "\u2212"), (3, fast[3]), (14, -6))
+ax2.set_ylim(bottom=targets.min() - 0.4)
+cs.note(ax2, f"rate 0.9, day 4: {fast[4]:.2f}", (4, fast[4]), (14, 6))
+cs.note(ax2, f"rate 0.2 ends at {slow[-1]:.2f}", (DAYS, slow[-1]), (-12, 22))
+cs.note(ax2, f"rate 0.9 ends at {fast[-1]:.2f}", (DAYS, fast[-1]), (-12, -18))
 ax2.legend()
 
 cs.save(fig, OUT / "q_update.svg")

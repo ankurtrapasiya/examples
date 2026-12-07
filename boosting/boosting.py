@@ -97,7 +97,12 @@ for name, aucs in curves.items():
 ax.axhline(rf_auc, color=cs.GREY, ls="--", lw=1.2, label=f"random forest ({rf_auc:.3f})")
 ax.set_xlabel("Number of trees in the model")
 ax.set_ylabel("Test AUC, 2022–2023 (0.5 = coin flip, 1 = perfect)")
-ax.set_ylim(0.5, 0.9)
+ax.set_ylim(0.8, 0.91)                                  # the curves sit between 0.82 and 0.90
 cs.title(ax, "Test score as trees are added (dot = round chosen on validation)")
+# the scores the post quotes: rate 0.1 at 50 and 300 trees, rate 1.0 at 300
+slow, fast = curves["gradient boosting, depth-3 trees, rate 0.1"], curves["gradient boosting, depth-3 trees, rate 1.0"]
+cs.note(ax, f"rate 0.1: {slow[49]:.3f} at 50 trees", (50, slow[49]), (16, -46))
+cs.note(ax, f"{slow[299]:.3f} at 300", (300, slow[299]), (-24, -26))
+cs.note(ax, f"rate 1.0: {fast[299]:.3f} at 300", (300, fast[299]), (-24, -20))
 ax.legend(fontsize=8, loc="lower right")
 cs.save(fig, OUT / "boosting.svg")

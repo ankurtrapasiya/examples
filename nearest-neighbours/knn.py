@@ -87,6 +87,12 @@ a1.plot(ks, tr_e, color=cs.BLUE, marker="o", ms=3, label="training months (seen)
 a1.plot(ks, te_e, color=cs.MAROON, marker="o", ms=3, label="test months (unseen)")
 a1.axhline(rmse(yte, np.full_like(yte, ytr.mean())), color=cs.GREY, lw=1, ls="--", label="baseline: always predict the training mean")
 a1.set_xscale("log"); a1.set_xlabel("k, the number of neighbours averaged (log scale)"); a1.set_ylabel("RMSE (volatility points)")
+# the two k values the post compares
+i1, i100 = ks.index(1), ks.index(100)
+cs.note(a1, f"k = 1: test {te_e[i1]:.2f}", (1, te_e[i1]), (14, 14))
+cs.note(a1, f"k = 1: training {tr_e[i1]:.2f}", (1, tr_e[i1]), (14, -2))
+a1.set_ylim(-2.5, 23)                                   # room above the baseline and under zero for the labels
+cs.note(a1, f"k = 100: test {te_e[i100]:.2f}", (100, te_e[i100]), (0, -34))
 a1.legend()
 
 cs.title(a2, "Two features, one query: the twenty nearest months, before and after scaling", 2)
@@ -108,5 +114,11 @@ a3.plot([e for e, *_ in noise_e], [k for _, k, _ in noise_e], color=cs.MAROON, m
 a3.plot([e for e, *_ in noise_e], [l for *_, l in noise_e], color=cs.BLUE, marker="o", label="linear regression")
 a3.set_xlabel("Number of random noise features added to the seven real ones")
 a3.set_ylabel("Test RMSE (volatility points)")
+# where the linear model takes the lead, and the far end the table highlights
+n5, k5, l5 = noise_e[1]
+n50, k50, l50 = noise_e[-1]
+cs.note(a3, f"{n5} noise features: neighbours {k5:.2f},\nlinear {l5:.2f}", (n5, k5), (20, -20))
+cs.note(a3, f"{n50} added: neighbours {k50:.2f}", (n50, k50), (-6, -60))
+a3.set_ylim(12.0, 14.9)
 a3.legend()
 cs.save(fig, OUT / "knn.svg")

@@ -140,6 +140,9 @@ ax1.plot(ic.index, ic["Alpha#9 (per ticker)"], color=cs.MAROON, marker="o", ms=4
 ax1.plot(ic.index, ic["Alpha#10 (across the five)"], color=cs.BLUE, marker="o", ms=4,
          label="Alpha#10, ranked across the five each day")
 ax1.axhline(0, color=cs.GREY, lw=0.8)
+ic9 = ic["Alpha#9 (per ticker)"]
+cs.note(ax1, f"1 day: {ic9[1]:.3f}", (1, ic9[1]), (16, 26))
+cs.note(ax1, f"10 days: {ic9[10]:.3f}", (10, ic9[10]), (40, -50))
 ax1.set_xticks(HORIZONS)
 ax1.set_xlabel("Days ahead the return is measured over")
 ax1.set_ylabel("Rank correlation with that return (IC)")
@@ -151,6 +154,8 @@ w = 0.38
 ax2.bar(x - w / 2, yr["Alpha#9"], width=w, color=cs.MAROON, label="Alpha#9, 1-day horizon")
 ax2.bar(x + w / 2, yr["Alpha#10"], width=w, color=cs.BLUE, label="Alpha#10, 1-day horizon")
 ax2.axhline(0, color=cs.GREY, lw=0.8)
+y0 = yr.index[0]
+cs.note(ax2, f"{y0}: {yr['Alpha#9'][y0]:.3f}", (-w / 2, yr["Alpha#9"][y0]), (30, -6))
 ax2.set_xticks(x, [str(y) for y in yr.index])
 ax2.set_xlabel("Year")
 ax2.set_ylabel("Rank correlation with next day's return (IC)")

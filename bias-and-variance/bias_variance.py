@@ -66,6 +66,10 @@ ax.set_xlabel("Tree depth (more depth = more complex model)")
 ax.set_ylabel("Squared error on new months (volatility points²)")
 cs.title(ax, "Bias falls and variance rises as the tree gets deeper", 1)
 ax.legend(fontsize=9)
+# label the point the post discusses: the lowest error, and the variance dip at the same depth
+cs.note(ax, f"depth {best[0]}: lowest error, {best[5]:.2f}", (best[0], best[5]), (30, -4))
+cs.note(ax, f"variance lowest at depth {best[0]}: {best[2]:.2f}", (best[0], best[2]), (44, -8))
+ax.set_ylim(-2, None)                                    # room under the bias line for the label
 
 ax = axes[1]
 for d, c, lw, alpha in [(15, cs.MAROON, 0.7, 0.55), (1, cs.BLUE, 1.8, 0.9)]:

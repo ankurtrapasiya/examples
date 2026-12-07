@@ -132,6 +132,10 @@ for n, c in zip(PLANNING_STEPS, (cs.GREY, cs.BLUE, cs.MAROON)):
 ax1.set_xlabel("Real steps taken (trading days from 2023-01-03)")
 ax1.set_ylabel("Q-table updates performed (real plus planned)")
 cs.title(ax1, "Ten real days, and how many updates they become", 1)
+# the update counts the text quotes after ten real days
+for n, off in zip(PLANNING_STEPS, ((-16, -12), (-16, 12), (-4, -50))):
+    cs.note(ax1, f"{DAYS * (1 + n)} updates", (DAYS, DAYS * (1 + n)), off)
+ax1.set_ylim(bottom=-0.18 * DAYS * (1 + PLANNING_STEPS[-1]))
 ax1.legend()
 
 days_down = [row[0] for row in rows if row[1] == key[0]]
@@ -143,6 +147,13 @@ ax2.set_xticks(steps[1:])
 ax2.set_xlabel("Day of the episode (trading days from 2023-01-03)")
 ax2.set_ylabel("Reward that day (% of the position)")
 cs.title(ax2, "One state, several outcomes: what the model should remember", 2)
+# the range of the four outcomes, and the last one, which is all the model keeps
+lo, hi = int(np.argmin(rews)), int(np.argmax(rews))
+fmt = lambda v: f"{v:+.2f}%".replace("-", "\u2212")  # noqa: E731
+cs.note(ax2, f"day {days_down[lo]}: {fmt(rews[lo])}", (days_down[lo], rews[lo]), (16, -10))
+cs.note(ax2, f"day {days_down[hi]}: {fmt(rews[hi])}", (days_down[hi], rews[hi]), (32, -10))
+ax2.set_ylim(bottom=rews.min() - 0.35)
+cs.note(ax2, f"day {days_down[-1]}, the last down day: {fmt(rews[-1])}", (days_down[-1], rews[-1]), (16, 30))
 ax2.legend()
 
 cs.save(fig, OUT / "dyna.svg")

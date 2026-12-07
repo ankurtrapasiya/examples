@@ -78,9 +78,9 @@ styles = [(1.0, cs.GREY, "-"), (0.5, cs.GREY, "--"), (rho, cs.MAROON, "-"), (-0.
 for r, c, ls in styles:
     sd = np.sqrt(ws**2 * s1**2 + (1 - ws)**2 * s2**2 + 2 * ws * (1 - ws) * r * s1 * s2)
     ax.plot(ws * 100, sd * 100, color=c, ls=ls, lw=1.4, label=f"correlation {r:+.1f}")
-ax.scatter([60], [np.sqrt(var_p) * 100], color=cs.MAROON, zorder=3)
-ax.annotate(f"60/40 SPY/GLD at {rho:+.2f}", (60, np.sqrt(var_p) * 100), xytext=(64, 4), fontsize=9,
-            arrowprops=dict(arrowstyle="-", color=cs.INK, lw=0.6))
+cs.note(ax, f"60/40 SPY/GLD: {np.sqrt(var_p):.1%}", (60, np.sqrt(var_p) * 100), (110, -95))
+cs.note(ax, f"lowest risk: {sd_min:.1%}\nwith {w_min:.1%} in SPY", (100 * w_min, 100 * sd_min), (-50, -70))
+cs.note(ax, "correlation −1 touches zero", (100 * s2 / (s1 + s2), 0), (40, 14))
 ax.set_xlabel("Share of money in SPY, the rest in GLD (%)")
 ax.set_ylabel("Portfolio risk: standard deviation (% a year)")
 ax.legend(fontsize=9, loc="upper left")

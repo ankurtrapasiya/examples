@@ -103,6 +103,13 @@ for k, (tr_idx, te_idx) in enumerate(TimeSeriesSplit(5).split(X)):
 a2.set_yticks(range(5)); a2.set_yticklabels([f"fold {k + 1}" for k in range(5)])
 a2.set_xlabel("Date")
 a2.set_ylabel("Fold")
+# the three folds the post discusses: first, fourth and last, with their test error
+folds = list(TimeSeriesSplit(5).split(X))
+for k in (0, 3, 4):
+    te_idx = folds[k][1]
+    mid = dates[te_idx[0]] + (dates[te_idx[-1]] - dates[te_idx[0]]) / 2
+    a2.text(mid, k + 0.22, f"RMSE {-ts[k]:.2f}", ha="center", va="bottom", fontsize=8.5, gid="chart-note")
+a2.set_ylim(-0.5, 4.75)                                # room above fold 5 for its label
 a2.legend()
 
 cs.title(a3, "One outlier: the squared-loss line tilts toward it, the absolute-loss line barely moves", 3)
@@ -110,7 +117,8 @@ a3.scatter(xs, ys_out, s=14, color=cs.GREY, label="40 points, one of them wrong 
 for (name, (s1, i1, s2, i2)), col in zip(fits.items(), [cs.MAROON, cs.BLUE, cs.AMBER]):
     a3.plot(xs, i2 + s2 * xs, color=col, label=f"{name.split(' (')[0]}, with the outlier: slope {s2:.2f}")
 a3.plot(xs, fits["squared loss (ordinary least squares)"][1] + fits["squared loss (ordinary least squares)"][0] * xs, color=cs.GREY, lw=1, ls="--", label="the fit without the outlier: slope 0.50")
-a3.set_ylim(0, 12)
+a3.set_ylim(0, ys_out.max() + 3)                      # room for the outlier itself
+cs.note(a3, f"the outlier, at the edge: x = {xs[-1]:.0f}", (xs[-1], ys_out[-1]), (-16, -4), dot=False)
 a3.set_xlabel("x")
 a3.set_ylabel("y")
 a3.legend()

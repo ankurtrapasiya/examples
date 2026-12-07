@@ -136,6 +136,11 @@ ax2.axhline(0, color=cs.GREY, lw=0.8)
 ax2.set_xticks(x, years[:-1] + [f"{years[-1]} (to {r.index[-1]:%b})"])
 ax2.set_xlabel("Year")
 ax2.set_ylabel("Return after costs (%)")
+# 2022, the year every rule lost: label the best of them
+y22 = yearly.loc["2022"]
+j = list(RULES).index(y22.idxmax())
+cs.note(ax2, "2022, best rule: " + f"{y22.max():+.1f}%".replace("-", "\u2212"),
+        (years.index("2022") + (j - 1.5) * w, y22.max()), (24, -14))
 ax2.legend()
 cs.title(ax2, "The same rules year by year: no rule wins every year", 2)
 cs.save(fig, OUT / "compare.svg")

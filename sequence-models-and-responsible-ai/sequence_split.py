@@ -179,6 +179,10 @@ a1.axhline(w.mean(), color=cs.GREY, ls="--", lw=1, label="the same total, spread
 a1.set_xlabel("Days before today (0 = today)")
 a1.set_ylabel("Weight (points of volatility per 1% move)")
 a1.set_xticks(range(0, L, 2))
+# the three weights the text quotes: today, yesterday, ten days ago
+cs.note(a1, f"today: {w[0]:.2f}", (0, w[0]), (14, 10))
+cs.note(a1, f"yesterday: {w[1]:.2f}", (1, w[1]), (18, -2))
+cs.note(a1, f"ten days ago: {w[10]:.2f}", (10, w[10]), (10, 26))
 a1.legend()
 cs.title(a1, "The newest days in the window get the most weight", 1)
 train_miss = rmse(y[~late], lin.predict(X[~late]))
@@ -188,6 +192,9 @@ a2.axhline(train_miss, color=cs.BLUE, ls="--", lw=1, label="typical miss on the 
 a2.set_xlabel("Test month")
 a2.set_ylabel("Typical miss (points of % a year)")
 a2.set_ylim(0, monthly.max() * 1.12)
+# the two months the text names, the worst and the one after it
+for m, dx in ((worst, -14), (worst + 1, 14)):
+    cs.note(a2, f"{m:%B %Y}: {monthly[m]:.2f}", (m.to_timestamp(), monthly[m]), (dx, 6))
 a2.legend()
 cs.title(a2, "One average hides the months the model gets badly wrong", 2)
 cs.save(fig, OUT / "sequence_split.svg")

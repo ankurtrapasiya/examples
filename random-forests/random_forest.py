@@ -90,4 +90,9 @@ ax.barh([labels[names[i]] for i in order], perm.importances_mean[order], color=c
 ax.axvline(0, color=cs.INK, lw=0.6)
 ax.set_xlabel("Drop in test AUC when the feature is shuffled (bar = mean of 10 shuffles, line = spread)")
 cs.title(ax, "Permutation importance: which features the forest relies on")
+# label the two bars the post compares; barh puts bar k of `order` at y = k
+imp = dict(zip(names, perm.importances_mean))
+for f in ("vol_20d", "vol_5d"):
+    i = list(names).index(f)
+    ax.text(imp[f] + perm.importances_std[i] + 0.004, list(order).index(i), f"{imp[f]:.3f}", va="center", fontsize=9, gid="chart-note")
 cs.save(fig, OUT / "importance.svg")

@@ -147,5 +147,7 @@ norm = (pb / pb.iloc[0]).to_numpy()
 ax.plot(pb.index, norm @ w, color=cs.MAROON, label="Sharpe-maximising weights from 2020 to 2023")
 ax.plot(pb.index, norm @ np.full(5, 0.2), color=cs.BLUE, label="equal weights, 20% each")
 ax.plot(pb.index, (pb["SPY"] / pb["SPY"].iloc[0]).to_numpy(), color=cs.GREY, label="SPY")
+for v in (norm @ w, norm @ np.full(5, 0.2)):
+    cs.note(ax, f"{v[-1] - 1:+.1%}", (pb.index[-1], v[-1]), (10, 0))
 ax.set_xlabel("Date"); ax.set_ylabel("Value of 1 dollar invested at the start of 2024"); ax.legend()
 cs.save(fig, OUT / "optimised-vs-equal.svg")

@@ -33,5 +33,12 @@ cs.title(ax, "Correlation is not a constant: 60-day rolling correlation of three
 for (k, s), col in zip(roll.items(), [cs.MAROON, cs.BLUE, cs.AMBER]):
     ax.plot(s.index, s, color=col, lw=1.2, label=k)
 ax.axhline(0, color=cs.GREY, lw=0.8)
+s = roll["SPY-NVDA"]
+cs.note(ax, f"SPY-NVDA {s.max():.2f}, {s.idxmax():%b %Y}", (s.idxmax(), s.max()), (10, 16))
+s = roll["GS-XOM"]
+cs.note(ax, f"GS-XOM {s.max():.2f}, {s.idxmax():%b %Y}", (s.idxmax(), s.max()), (170, 26))
+s = roll["SPY-GLD"]
+cs.note(ax, f"SPY-GLD {s.min():.2f}, {s.idxmin():%b %Y}", (s.idxmin(), s.min()), (-14, -8))
+ax.set_ylim(-0.95, 1.15)
 ax.set_xlabel("Date (end of the 60-day window)"); ax.set_ylabel("Correlation of daily returns"); ax.legend()
 cs.save(fig, OUT / "rolling-correlation.svg")

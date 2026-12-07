@@ -71,6 +71,9 @@ for g, c in zip(GAMMAS, (cs.GREY, cs.MAROON, cs.BLUE)):
 ax1.set_xlabel("Days ahead the reward arrives")
 ax1.set_ylabel("Weight the reward gets (1 = full)")
 cs.title(ax1, "How much a reward k days away counts today", 1)
+# the text's example: at 0.9 a reward seven days away counts for less than half
+g9 = GAMMAS[1]
+cs.note(ax1, f"7 days ahead, γ = {g9:g}: {g9**7:.2f}", (7, g9**7), (20, 24))
 ax1.legend()
 
 x = np.arange(1, DAYS + 1)
@@ -82,6 +85,11 @@ ax2.set_xticks(x)
 ax2.set_xlabel("Day of the episode (trading days from 2023-01-03)")
 ax2.set_ylabel("Discounted reward still to come (% of the position)")
 cs.title(ax2, "The same ten rewards, summed with three discount factors", 2)
+# the day-1 decision's three verdicts the text quotes
+day1 = [to_go(rewards, g)[0] for g in GAMMAS]
+cs.note(ax2, "day 1, three verdicts:\n" + "\n".join(f"{pct(v)} at γ = {g:g}" for g, v in zip(GAMMAS, day1)),
+        (1 - width, 100 * day1[0]), (24, 34))
+ax2.set_ylim(top=ax2.get_ylim()[1] + 3)
 ax2.legend()
 
 cs.save(fig, OUT / "discounting.svg")

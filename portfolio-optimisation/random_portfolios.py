@@ -77,6 +77,8 @@ x_max, y_max = sd.max() * 100 + 4, mu.max() * 100 + 5     # axes hold every tick
 xs = np.linspace(0, x_max, 2)
 ax.plot(xs, rf * 100 + shp[best] * xs, color=cs.MAROON, lw=0.9, ls="--", label="capital market line (cash + best mix)")
 ax.scatter([0], [rf * 100], color=cs.MAROON, s=15)
+cs.note(ax, f"best Sharpe {shp[best]:.2f}", (vol[best] * 100, ret[best] * 100), (-14, 22), dot=False)
+cs.note(ax, f"lowest risk {vol[low]:.1%}", (vol[low] * 100, ret[low] * 100), (-10, -30), dot=False)
 ax.set_xlim(0, x_max)
 ax.set_ylim(0, y_max)
 ax.set_xlabel("Risk: standard deviation of yearly return (% a year)")

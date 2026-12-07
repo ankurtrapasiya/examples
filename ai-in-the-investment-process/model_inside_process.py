@@ -156,5 +156,13 @@ for name, r in res.items():
     ax.plot(g.index, g, color=cols[name], ls="--" if name.endswith("alone") else "-", label=name)
 ax.set_xlabel("Month held (its first day)"); ax.set_ylabel("Value of 10,000 dollars at its end (dollars)")
 ax.set_yscale("log")
+# A's worst month and where A and C end, the numbers the text compares
+gA = 10_000 * (1 + wA).cumprod()
+gC = 10_000 * (1 + res["C. As B, switched off when the picks keep lagging"]).cumprod()
+cs.note(ax, f"A's worst month, from {worst:%-d %b %Y}: " + f"{100 * wA[worst]:+.1f}%".replace("-", "\u2212"),
+        (worst, gA[worst]), (0, -36))
+ax.set_ylim(bottom=0.7 * gA.min())
+cs.note(ax, f"A grew {100 * (gA.iloc[-1] / 10_000 - 1):+,.1f}%", (gA.index[-1], gA.iloc[-1]), (-20, -24))
+cs.note(ax, f"C grew {100 * (gC.iloc[-1] / 10_000 - 1):+,.1f}%", (gC.index[-1], gC.iloc[-1]), (-20, -24))
 ax.legend(); cs.title(ax, "The same forecasts through three processes (log scale)")
 cs.save(fig, OUT / "processes.svg")

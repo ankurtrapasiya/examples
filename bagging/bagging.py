@@ -100,5 +100,11 @@ ax.set_xticklabels([str(b) for b in Bs])
 ax.set_xlabel("Number of trees averaged (log scale)")
 ax.set_ylabel("Squared error on new months (volatility points²)")
 cs.title(ax, "Variance falls with more trees, then levels off; bias stays flat", 2)
+# the three variances the post quotes: one tree, 10 trees, 100 trees
+v = {B: var for B, _, var, _ in results}
+cs.note(ax, f"one tree: {v[1]:.1f}", (1, v[1]), (14, 4))
+ax.set_ylim(None, v[1] * 1.15)                           # room above the first point for its label
+cs.note(ax, f"10 trees: {v[10]:.1f}", (10, v[10]), (8, 22))
+cs.note(ax, f"100 trees: {v[100]:.1f}", (100, v[100]), (-10, 22))
 ax.legend(fontsize=9)
 cs.save(fig, OUT / "bagging.svg")

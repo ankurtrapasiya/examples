@@ -137,6 +137,11 @@ ax1.plot(grid, one_lin.predict(grid), color=cs.BLUE, label="linear regression")
 ax1.plot(grid, one_net.predict(grid), color=cs.MAROON, label="network, 8 ReLU units")
 ax1.set_xlabel("This month's volatility (% a year)")
 ax1.set_ylabel("Next month's volatility (% a year)")
+# the bend: where the network's slope drops the most, found on the plot grid, then on a fine grid around it
+k = int(np.argmin(np.diff(one_net.predict(grid), 2))) + 1
+fine = np.linspace(grid[k - 1, 0], grid[k + 1, 0], 2001).reshape(-1, 1)
+bend = fine[int(np.argmin(np.diff(one_net.predict(fine), 2))) + 1]
+cs.note(ax1, f"bends near {bend[0]:.0f}%", (bend[0], one_net.predict(bend.reshape(1, -1))[0]), (16, 26))
 ax1.legend()
 cs.title(ax1, "One input, 2020 to 2022: the network bends where the line cannot", 1)
 ep = np.arange(1, len(curve) + 1)
@@ -145,6 +150,11 @@ ax2.plot(ep, curve[:, 1], color=cs.MAROON, label="validation year, 2023")
 ax2.axvline(stop, color=cs.GREY, lw=0.8, ls="--")
 ax2.set_xlabel("Epoch (passes through the training rows)")
 ax2.set_ylabel("Typical miss, RMSE (points of % a year)")
+# the epochs the post reads off: the validation low and the last epoch
+cs.note(ax2, f"epoch {stop}: validation {curve[stop - 1, 1]:.2f}, its lowest", (stop, curve[stop - 1, 1]), (10, 30))
+cs.note(ax2, f"epoch {len(curve)}: validation {curve[-1, 1]:.2f}", (len(curve), curve[-1, 1]), (-10, 22))
+cs.note(ax2, f"training {curve[-1, 0]:.2f}", (len(curve), curve[-1, 0]), (-14, -14))
+ax2.set_ylim(10, None)                                  # room under the curves for the training label
 ax2.legend()
 cs.title(ax2, "A 256-256 network: training error keeps falling, validation error turns up", 2)
 cs.save(fig, OUT / "neural_net.svg")

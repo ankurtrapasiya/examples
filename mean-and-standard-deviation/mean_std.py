@@ -81,8 +81,11 @@ fig, axes = plt.subplots(2, 1, figsize=(8, 7.6))
 ax = axes[0]
 for x, c, label in [(wild, cs.GREY, "wild fund"), (calm, cs.MAROON, "calm fund")]:
     ax.plot(100 * np.cumprod(1 + x), color=c, lw=1.2, label=label)
+    end = 100 * np.prod(1 + x)
+    cs.note(ax, f"{label} ends at ${end:.2f}", (len(x) - 1, end), (10, 6 if c == cs.MAROON else -6))
+ax.set_xlim(-5, 330); ax.set_xticks(range(0, 251, 50))
 ax.set_xlabel("Trading day of the year (1–252)")
-ax.set_ylabel("Value of $100 invested ($)")
+ax.set_ylabel("Value of \\$100 invested (\\$)")
 cs.title(ax, "Two made-up funds with the same average daily return (0.04%)", 1)
 ax.legend(fontsize=9)
 

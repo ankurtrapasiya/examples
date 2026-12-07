@@ -145,6 +145,12 @@ cs.title(a1, "Cross-validated AUC on 2020-2023, shuffled folds vs time-ordered f
 a1.set_xlabel("Validation fold (1 to 5)")
 a1.set_ylabel("AUC on the validation fold (0.5 = coin flip)")
 a1.set_xticks(folds)
+lo, hi = ts.argmin(), ts.argmax()
+cs.note(a1, f"fold {lo + 1}, lowest: {ts[lo]:.3f}", (lo + 1, ts[lo]), (-20, -8))
+a1.set_ylim(ts.min() - 0.012, None)
+cs.note(a1, f"fold {hi + 1}, highest: {ts[hi]:.3f}", (hi + 1, ts[hi]), (-20, -4))
+a1.text(0.02, 0.97, f"mean: shuffled {kf.mean():.3f}, time-ordered {ts.mean():.3f}",
+        transform=a1.transAxes, ha="left", va="top", fontsize=9, gid="chart-note")
 a1.legend()
 
 for depth, col in zip([2, 3, 5], [cs.GREY, cs.MAROON, cs.BLUE]):
@@ -154,6 +160,10 @@ a2.set_xscale("log")
 cs.title(a2, "Grid search: validation AUC for each learning rate and tree depth", 2)
 a2.set_xlabel("Learning rate (log scale)")
 a2.set_ylabel("Mean validation AUC over 5 time-ordered folds")
+top = res.loc[res["validation AUC"].idxmax()]
+cs.note(a2, f"best: rate {top['learning_rate']}, depth {top['max_depth']:.0f}, {top['validation AUC']:.3f}",
+        (top["learning_rate"], top["validation AUC"]), (24, 6), dot=False)
+a2.set_ylim(None, top["validation AUC"] + 0.004)
 a2.legend()
 
 for (name, m), col in zip(fitted.items(), [cs.GREY, cs.PURPLE, cs.BLUE, cs.MAROON]):

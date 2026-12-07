@@ -104,6 +104,10 @@ a2.axhline(0, color=cs.GREY, lw=0.8)
 a2.set_xscale("log")
 a2.set_xlabel("Penalty strength alpha (log scale)")
 a2.set_ylabel("Standardised coefficient")
+# lasso features still non-zero at the two penalties the post names, read off the plotted path
+for a, off in [(0.1, (0, 30)), (1, (10, -16))]:
+    left = (np.abs(lasso_path[np.argmin(np.abs(alphas - a))]) > 1e-6).sum()
+    cs.note(a2, f"penalty {a:g}: {left} lasso features left", (a, 0), off)
 a2.legend()
 
 cs.title(a3, "A rolling z-score hides a crash: the window's spread balloons with the fall", 3)
@@ -112,5 +116,10 @@ a3.axhline(-2, color=cs.BLUE, lw=1, ls="--", label="z = −2")
 a3.axhline(0, color=cs.GREY, lw=0.8)
 a3.set_xlabel("Date")
 a3.set_ylabel("z-score")
+# the two days the post works through
+sd = px.rolling(60).std()
+for day, xy in [("2025-02-27", (-20, -40)), ("2025-04-08", (24, -6))]:
+    d = pd.Timestamp(day)
+    cs.note(a3, f"{d:%-d %b}: z {z[d]:.2f}, sd {sd[d]:.1f}".replace("-", "\u2212"), (d, z[d]), xy)
 a3.legend()
 cs.save(fig, OUT / "leakage.svg")
