@@ -86,7 +86,7 @@ p("residuals 1, 1, 10: absolute total and the outlier's share", f"{res.sum()} an
 cs.apply()
 fig, (a1, a2, a3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
 
-cs.title(a1, "Three ways to score the same model: the shuffled folds are the only ones tested on the crash year", 1)
+cs.title(a1, "Three ways to score the same model: only the shuffled folds test on the crash year", 1)
 names = ["time split\n(fit 2020-23,\nscore 2024-25)", "5 shuffled folds\n(leaks)", "5 forward folds", "baseline:\npredict the mean"]
 vals = [rmse(yte, rf().fit(Xtr, ytr).predict(Xte)), -kf.mean(), -ts.mean(), rmse(yte, np.full_like(yte, ytr.mean()))]
 a1.bar(names, vals, color=[cs.MAROON, cs.BLUE, cs.MAROON, cs.GREY], width=0.55, label="_x")

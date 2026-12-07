@@ -84,7 +84,7 @@ cs.apply()
 fig, (a1, a2, a3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
 
 cs.title(a1, "The leak test: lag the suspicious feature and watch the score", 1)
-names = ["seven honest\nfeatures", "plus SPY's\nsame-month\nvolatility (leak)", "the leak,\nlagged 20 days", "plus SPY's\nlast-month\nvolatility (honest)"]
+names = ["seven honest\nfeatures", "plus SPY's\nsame-month\nvolatility\n(leak)", "the leak,\nlagged 20 days", "plus SPY's\nlast-month\nvolatility\n(honest)"]
 vals = [rmse(y_te, LinearRegression().fit(tr[md.FEATURES], y_tr).predict(te[md.FEATURES])),
         rmse(y_te, LinearRegression().fit(tr[cols], y_tr).predict(te[cols])),
         rmse(s_te['next_vol'] * md.ANNUALISE, m.predict(s_te[cols])) if False else rmse(s_te['next_vol'] * md.ANNUALISE, LinearRegression().fit(s_tr[cols], s_tr["next_vol"] * md.ANNUALISE).predict(s_te[cols])),

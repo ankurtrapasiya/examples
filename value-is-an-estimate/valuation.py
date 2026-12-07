@@ -69,7 +69,7 @@ a1.set_xlabel("Years from now")
 a1.set_ylabel("Value today of 100 dollars (dollars)")
 a1.legend()
 
-cs.title(a2, "Gordon growth: the price of a 2 dollar dividend explodes as growth approaches the discount rate", 2)
+cs.title(a2, "Gordon growth: the price explodes as growth nears the discount rate", 2)
 gs = np.linspace(0, 0.095, 200)
 a2.plot(100 * gs, 2 / (0.10 - gs), color=cs.MAROON, label="price = 2 / (10% − growth)")
 for g in (0.04, 0.05, 0.08):
