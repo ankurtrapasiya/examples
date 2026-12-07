@@ -94,6 +94,7 @@ for i, v in enumerate(vals):
     a1.text(i, v + 0.15, f"{v:.2f}", ha="center", fontsize=9)
 a1.set_xlabel("How the model was scored")
 a1.set_ylabel("RMSE (volatility points)")
+a1.tick_params(axis="y", labelfontfamily="DejaVu Sans Mono")   # the page draws ticks in a monospace font: measure them in one
 
 cs.title(a2, "Forward folds: each fold trains on everything before it and tests on what comes next", 2)
 dates = df["date"].to_numpy()
@@ -101,6 +102,7 @@ for k, (tr_idx, te_idx) in enumerate(TimeSeriesSplit(5).split(X)):
     a2.plot([dates[tr_idx[0]], dates[tr_idx[-1]]], [k, k], color=cs.BLUE, lw=6, solid_capstyle="butt", label="training rows" if k == 0 else "_x")
     a2.plot([dates[te_idx[0]], dates[te_idx[-1]]], [k, k], color=cs.MAROON, lw=6, solid_capstyle="butt", label="test rows" if k == 0 else "_x")
 a2.set_yticks(range(5)); a2.set_yticklabels([f"fold {k + 1}" for k in range(5)])
+a2.tick_params(axis="y", labelfontfamily="DejaVu Sans Mono")   # the page draws ticks in a monospace font: measure them in one
 a2.set_xlabel("Date")
 a2.set_ylabel("Fold")
 # the three folds the post discusses: first, fourth and last, with their test error
