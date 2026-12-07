@@ -37,8 +37,8 @@ def row_ic(score, ret):
 
 # ---------------------------------------------------------------- Part 1: putting scores on one scale
 print("PART 1")
-print("Five made-up raw scores, put on one scale")
-raw = pd.Series([-2.0, 1.0, 3.0, 4.0, 40.0], index=list("ABCDE"))
+print("Five raw scores on a made-up day, put on one scale")
+raw = pd.Series([-2.0, 1.0, 3.0, 4.0, 40.0], index=["AAPL", "JPM", "COST", "MSFT", "TSLA"])   # real names, made-up scores
 wins = raw.clip(raw.sort_values().iloc[1], raw.sort_values().iloc[-2])   # winsorise: pull the two ends in to their neighbours
 scale = pd.DataFrame({
     "raw": raw,
@@ -54,8 +54,10 @@ print(f"mean raw {raw.mean():.1f}, sd raw {raw.std(ddof=0):.2f}; mean winsorised
 
 # ---------------------------------------------------------------- Part 1: one toy day, three stocks
 print()
-print("Three made-up stocks, one day: the coefficient by hand")
-toy = pd.DataFrame({"move today (%)": [2.0, -1.0, -3.0], "next day (%)": [-0.5, 1.0, 0.2]}, index=list("ABC"))
+print("Three stocks, one made-up day: the coefficient by hand")
+toy = pd.DataFrame({"yesterday ($)": [200.0, 100.0, 1000.0], "today ($)": [204.0, 99.0, 970.0],          # round, made-up prices
+                    "next day (%)": [-0.5, 1.0, 0.2]}, index=["AAPL", "JPM", "COST"])
+toy["move today (%)"] = (toy["today ($)"] / toy["yesterday ($)"] - 1) * 100
 toy["score"] = -toy["move today (%)"]
 toy["rank of score"] = toy["score"].rank()
 toy["rank of next day"] = toy["next day (%)"].rank()
