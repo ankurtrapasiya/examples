@@ -104,8 +104,6 @@ for name in ("market", "Tesla", "rule"):
       f"{r:+.1f} / {incentive:.2f} / {whole:.2f} / {r - whole:+.2f} / {part}")
 assert fees(pct["Tesla"]) == (0.78, 2.78) and fees(pct["market"]) == (3.90, 5.90) and fees(pct["rule"]) == (0.0, 2.0)
 assert fees(4.0) == (0.4, 2.4) and fees(10.0) == (1.6, 3.6)   # the two examples of the cited source
-incentive, whole = fees(15.0)
-p("a year of +15%, the series index's example: whole fee / manager's part", f"{whole:.2f} / {100 * whole / 15:.1f}%")
 
 # ------------------------------------------------------- judged three ways ----
 print("\n== scenario: a fund that held Tesla every day, a fund that ran the rule, against the market ==")
