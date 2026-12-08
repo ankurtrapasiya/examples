@@ -2,123 +2,173 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pandas", "matplotlib", "scikit-learn"]
 # ///
-"""Numbers and chart for the post "Nearest neighbours".
+"""Numbers and the chart for the post "Nearest neighbours: predict what similar past cases did".
 
-k-nearest neighbours on the next-month volatility problem: the k dial, scaling, prediction cost,
-and the curse of dimensionality.  Run:  uv run examples/nearest-neighbours/knn.py
+One company: Tesla (TSLA). Each row is one trading day: its two features are that day's return
+and the return of the day before, and its label is the next trading day's return. The distances
+from one new row to ten training rows are computed with plain numpy and checked against the
+library's own search; every model is scikit-learn's KNeighborsRegressor or KNeighborsClassifier.
+Prices: one year of closes, adjusted for dividends, to 25 September 2026, the last trading day
+before the post's date, downloaded once from Yahoo Finance by examples/fetch_recent.py and kept
+in prices.csv next to this file, so the numbers never move.
+Run:  uv run examples/nearest-neighbours/knn.py
 """
 import sys
-import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from sklearn.linear_model import LinearRegression
-from sklearn.neighbors import KNeighborsRegressor
-from sklearn.pipeline import make_pipeline
+import pandas as pd
+import sklearn
+from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("nearest-neighbours")
-
-
-def rmse(y, yhat):
-    return float(np.sqrt(np.mean((y - yhat) ** 2)))
+FEATURES = ["ret", "before"]
 
 
 def p(label, value):
-    print(f"{label:<66} {value}")
+    print(f"{label:<78} {value}")
 
 
-df = md.features()
-train, test = md.split(df)
-Xtr, Xte = train[md.FEATURES].to_numpy(), test[md.FEATURES].to_numpy()
-ytr, yte = (train["next_vol"] * md.ANNUALISE).to_numpy(), (test["next_vol"] * md.ANNUALISE).to_numpy()
-p("training / test rows", f"{len(ytr)} / {len(yte)}")
-p("baseline (training mean) test RMSE", f"{rmse(yte, np.full_like(yte, ytr.mean())):.2f}")
-p("linear regression test RMSE", f"{rmse(yte, LinearRegression().fit(Xtr, ytr).predict(Xte)):.2f}")
+def mse(label, prediction):
+    return float(((label - prediction) ** 2).mean())
 
-print("\n== scaling ==")
-p("feature spreads (std) on training rows", " ".join(f"{f}:{s:.4f}" for f, s in zip(md.FEATURES, Xtr.std(0))))
-for name, mk in [("raw features", lambda k: KNeighborsRegressor(k)), ("standardised features", lambda k: make_pipeline(StandardScaler(), KNeighborsRegressor(k)))]:
-    m = mk(20).fit(Xtr, ytr)
-    p(f"k = 20, {name}: test RMSE", f"{rmse(yte, m.predict(Xte)):.2f}")
 
-print("\n== the k dial ==")
-ks = [1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, len(ytr)]
-tr_e, te_e = [], []
-for k in ks:
-    m = make_pipeline(StandardScaler(), KNeighborsRegressor(k)).fit(Xtr, ytr)
-    tr_e.append(rmse(ytr, m.predict(Xtr))); te_e.append(rmse(yte, m.predict(Xte)))
-    if k in (1, 5, 20, 100, 500, len(ytr)):
-        p(f"k = {k:4}: train / test RMSE", f"{tr_e[-1]:.2f} / {te_e[-1]:.2f}")
-best = int(np.argmin(te_e)); p("best k on test", f"{ks[best]} (RMSE {te_e[best]:.2f})")
-m = make_pipeline(StandardScaler(), KNeighborsRegressor(20, weights="distance")).fit(Xtr, ytr)
-p("k = 20 weighted by 1/distance: test RMSE", f"{rmse(yte, m.predict(Xte)):.2f}")
+day = lambda d: f"{d.day} {d:%b}"
+days = lambda idx: ", ".join(day(d) for d in idx)
+minus = lambda s: s.replace("-", "−")   # chart labels use the same minus sign as the axis ticks
 
-print("\n== cost: training is free, prediction scans everything ==")
-knn = make_pipeline(StandardScaler(), KNeighborsRegressor(20)); lin = LinearRegression()
-for name, mdl in [("KNN", knn), ("linear", lin)]:
-    t0 = time.perf_counter(); mdl.fit(Xtr, ytr); tf = time.perf_counter() - t0
-    t0 = time.perf_counter(); mdl.predict(Xte); tp = time.perf_counter() - t0
-    p(f"{name}: fit / predict {len(Xte):,} rows", f"{1000 * tf:.1f} ms / {1000 * tp:.1f} ms")
+# Prices to the cent and features to two decimals, as the post's tables show them.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2)["TSLA"]
+ret = ((px / px.shift(1) - 1) * 100).round(2)
+rows = pd.DataFrame({"close": px, "ret": ret, "before": ret.shift(1), "label": ret.shift(-1)})
+new = rows.iloc[[-1]]                                 # the last day: features, no label yet
+year = rows.dropna()                                  # every day with both features and a label
+ten = year.tail(10)                                   # the post's training rows
+assert new.index[0] > ten.index[-1]
 
-print("\n== the curse of dimensionality ==")
-for pdim in (1, 2, 5, 10, 20, 100):
-    p(f"box side to hold 10% of uniform points in {pdim} dimensions", f"{0.1 ** (1 / pdim):.2f}")
-rng = np.random.default_rng(0)
-noise_e = []
-for extra in [0, 5, 10, 20, 50]:
-    Ztr = np.hstack([Xtr, rng.normal(size=(len(Xtr), extra))]); Zte = np.hstack([Xte, rng.normal(size=(len(Xte), extra))])
-    kn = make_pipeline(StandardScaler(), KNeighborsRegressor(20)).fit(Ztr, ytr)
-    ln = LinearRegression().fit(Ztr, ytr)
-    noise_e.append((extra, rmse(yte, kn.predict(Zte)), rmse(yte, ln.predict(Zte))))
-    p(f"{extra:2} useless noise features added: KNN / linear test RMSE", f"{noise_e[-1][1]:.2f} / {noise_e[-1][2]:.2f}")
+# ------------------------------------------------------------- the ten rows ----
+print(f"scikit-learn {sklearn.__version__}")
+print("== Table 1: close in dollars; return, day before and next return in percent ==")
+for d in rows.index[-13:-11]:
+    p(f"{day(d)}: close / return", f"{px[d]:.2f} / {ret[d]:+.2f}")
+for d in ten.index:
+    p(f"{day(d)}: close / return / day before / next return", f"{ten.close[d]:.2f} / {ten.ret[d]:+.2f} / {ten.before[d]:+.2f} / {ten.label[d]:+.2f}")
+dn = new.index[0]
+p(f"{day(dn)}: close / return / day before / next return", f"{new.close[dn]:.2f} / {new.ret[dn]:+.2f} / {new.before[dn]:+.2f} / not known on the post's date")
+prev = rows.index[-2]
+p(f"{day(dn)}: close the day before / that day / return", f"{px[prev]:.2f} / {px[dn]:.2f} / {round(px[dn] / px[prev] - 1, 4) * 100:+.2f}%")
 
-# ------------------------------------------------------------------ chart ----
+# ------------------------------------------------ distances to the new row ----
+print("\n== Table 2: distance from the new row to each training row ==")
+X, y, q = ten[FEATURES].to_numpy(), ten.label.to_numpy(), new[FEATURES].to_numpy()
+gaps = X - q
+dist = np.sqrt((gaps ** 2).sum(axis=1))
+order = np.argsort(dist)
+assert len(set(np.round(dist, 2))) == len(dist)       # no two rows at the same distance: the order is clear
+rank = pd.Series(np.empty(len(dist), int), index=ten.index)
+rank.iloc[order] = np.arange(1, len(dist) + 1)
+for i, d in enumerate(ten.index):
+    p(f"{day(d)}: gap 1 / gap 2 / distance / rank / next return", f"{gaps[i, 0]:+.2f} / {gaps[i, 1]:+.2f} / {dist[i]:.2f} / {rank[d]} / {y[i]:+.2f}")
+i = order[0]
+g1, g2 = abs(gaps[i, 0]), abs(gaps[i, 1])
+p(f"nearest, {day(ten.index[i])}: gap squared 1 / 2 / sum / distance", f"{g1 ** 2:.4f} / {g2 ** 2:.4f} / {g1 ** 2 + g2 ** 2:.4f} / {np.sqrt(g1 ** 2 + g2 ** 2):.2f}")
+
+# The library's own search gives the same distances and the same order.
+knn3 = KNeighborsRegressor(n_neighbors=3).fit(X, y)
+lib_dist, lib_idx = knn3.kneighbors(q, n_neighbors=10)
+assert np.allclose(lib_dist[0], dist[order]) and (lib_idx[0] == order).all()
+p("the library's metric", knn3.effective_metric_)
+
+# ------------------------------------------------------- the prediction ----
+print("\n== the prediction for the new row ==")
+near = order[:3]
+p("three nearest: days / labels", f"{days(ten.index[near])} / {' '.join(f'{v:+.2f}' for v in y[near])}")
+avg3 = y[near].mean()
+p("average of their labels: sum / 3 = prediction", f"{y[near].sum():.2f} / 3 = {avg3:.4f}")
+assert abs(knn3.predict(q)[0] - avg3) < 1e-12
+classes = np.where(y > 0, "up", "down")
+assert (y != 0).all()
+clf = KNeighborsClassifier(n_neighbors=3).fit(X, classes)
+p("classes of the three nearest / classifier says / share of down", f"{' '.join(classes[near])} / {clf.predict(q)[0]} / {clf.predict_proba(q)[0][list(clf.classes_).index('down')]:.4f}")
+
+print("\n== Table 3: the prediction for the new row by k ==")
+for k in [1, 3, 5, 10]:
+    pred = KNeighborsRegressor(n_neighbors=k).fit(X, y).predict(q)[0]
+    assert abs(pred - y[order[:k]].mean()) < 1e-12
+    p(f"k = {k}: neighbours' labels sum / prediction / lowest and highest label", f"{y[order[:k]].sum():+.2f} / {pred:+.4f} / {y[order[:k]].min():+.2f} and {y[order[:k]].max():+.2f}")
+    assert y[order[:k]].min() <= pred <= y[order[:k]].max()
+p("average label of the ten training rows (the average guess)", f"{y.mean():+.4f}")
+
+# --------------------------------------------------- a feature in dollars ----
+print("\n== Table 4: features return and close, raw and standardised ==")
+F2 = ["ret", "close"]
+X2, q2 = ten[F2].to_numpy(), new[F2].to_numpy()
+g = X2 - q2
+raw = np.sqrt((g ** 2).sum(axis=1))
+scaler = StandardScaler().fit(X2)                      # mean and spread of the ten training rows only
+mean, spread = scaler.mean_, scaler.scale_
+assert np.allclose(spread, X2.std(axis=0))             # the library's spread is the standard deviation with n
+p("training rows: mean of return / of close", f"{mean[0]:.3f} / {mean[1]:.2f}")
+p("training rows: spread (standard deviation) of return / of close", f"{spread[0]:.3f} / {spread[1]:.2f}")
+sg = g / spread                                        # the mean cancels in a gap; only the spread is left
+scaled = np.sqrt((sg ** 2).sum(axis=1))
+assert np.allclose(scaled, np.sqrt(((scaler.transform(X2) - scaler.transform(q2)) ** 2).sum(axis=1)))
+for i, d in enumerate(ten.index):
+    p(f"{day(d)}: return gap / close gap / raw distance / scaled distance", f"{g[i, 0]:+.2f} / {g[i, 1]:+.2f} / {raw[i]:.2f} / {scaled[i]:.2f}")
+raw3, sc3 = np.argsort(raw)[:3], np.argsort(scaled)[:3]
+lib_raw = KNeighborsRegressor(n_neighbors=3).fit(X2, y).kneighbors(q2)[1][0]
+lib_sc = KNeighborsRegressor(n_neighbors=3).fit(scaler.transform(X2), y).kneighbors(scaler.transform(q2))[1][0]
+assert (lib_raw == raw3).all() and (lib_sc == sc3).all()
+p("three nearest, raw / standardised", f"{days(ten.index[raw3])} / {days(ten.index[sc3])}")
+p("rank of the largest return gap: raw / standardised",
+  f"{int(np.argsort(np.argsort(raw))[np.argmax(abs(g[:, 0]))]) + 1} / {int(np.argsort(np.argsort(scaled))[np.argmax(abs(g[:, 0]))]) + 1}")
+j = raw3[0]
+p(f"{day(ten.index[j])}: raw = sqrt(gap1^2 + gap2^2)", f"sqrt({g[j, 0] ** 2:.4f} + {g[j, 1] ** 2:.4f}) = {raw[j]:.2f}")
+p(f"{day(ten.index[j])}: gaps over spreads / scaled distance", f"{sg[j, 0]:+.2f} / {sg[j, 1]:+.2f} / {scaled[j]:.2f}")
+assert round(np.sqrt(round(sg[j, 0], 2) ** 2 + round(sg[j, 1], 2) ** 2), 2) == round(scaled[j], 2)
+p("prediction k = 3: raw / standardised", f"{y[raw3].mean():+.4f} / {y[sc3].mean():+.4f}")
+
+# ------------------------------------------------- the year, split by date ----
+print("\n== the year: train on the earlier rows, test on the later rows ==")
+train, test = year[:"2026-06-30"], year["2026-07-01":]
+assert len(train) + len(test) == len(year) and train.index[-1] < test.index[0]
+p("rows in the year / first / last", f"{len(year)} / {year.index[0]:%d %B %Y} / {year.index[-1]:%d %B %Y}")
+p("training rows / first / last", f"{len(train)} / {train.index[0]:%d %B %Y} / {train.index[-1]:%d %B %Y}")
+p("test rows / first / last", f"{len(test)} / {test.index[0]:%d %B %Y} / {test.index[-1]:%d %B %Y}")
+p("training rows: spread of return / of day before", f"{train.ret.std(ddof=0):.2f} / {train.before.std(ddof=0):.2f}")
+assert not train[FEATURES].duplicated().any()          # no two training rows share a point: k = 1 finds each row itself
+guess = train.label.mean()
+p("average guess: training rows / test rows (MSE)", f"{mse(train.label, guess):.2f} / {mse(test.label, guess):.2f}")
+for k in [1, 50]:
+    m = KNeighborsRegressor(n_neighbors=k).fit(train[FEATURES], train.label)
+    p(f"k = {k}: MSE on training rows / test rows", f"{mse(train.label, m.predict(train[FEATURES])):.2f} / {mse(test.label, m.predict(test[FEATURES])):.2f}")
+
+# -------------------------------------------------------------------- chart ----
 cs.apply()
-fig, (a1, a2, a3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
-
-cs.title(a1, "The k dial runs backwards: small k memorises, huge k predicts the average", 1)
-a1.plot(ks, tr_e, color=cs.BLUE, marker="o", ms=3, label="training months (seen)")
-a1.plot(ks, te_e, color=cs.MAROON, marker="o", ms=3, label="test months (unseen)")
-a1.axhline(rmse(yte, np.full_like(yte, ytr.mean())), color=cs.GREY, lw=1, ls="--", label="baseline: always predict the training mean")
-a1.set_xscale("log"); a1.set_xlabel("k, the number of neighbours averaged (log scale)"); a1.set_ylabel("RMSE (volatility points)")
-# the two k values the post compares
-i1, i100 = ks.index(1), ks.index(100)
-cs.note(a1, f"k = 1: test {te_e[i1]:.2f}", (1, te_e[i1]), (14, 14))
-cs.note(a1, f"k = 1: training {tr_e[i1]:.2f}", (1, tr_e[i1]), (14, -2))
-a1.set_ylim(-2.5, 23)                                   # room above the baseline and under zero for the labels
-cs.note(a1, f"k = 100: test {te_e[i100]:.2f}", (100, te_e[i100]), (0, -34))
-a1.legend()
-
-cs.title(a2, "Two features, one query: the twenty nearest months, before and after scaling", 2)
-q = Xte[100]
-i20, i5 = md.FEATURES.index("vol_20d"), md.FEATURES.index("ret_5d")
-d_raw = np.sqrt(((Xtr - q) ** 2).sum(1)); near_raw = np.argsort(d_raw)[:20]
-Z = (Xtr - Xtr.mean(0)) / Xtr.std(0); zq = (q - Xtr.mean(0)) / Xtr.std(0)
-d_sc = np.sqrt(((Z - zq) ** 2).sum(1)); near_sc = np.argsort(d_sc)[:20]
-a2.scatter(100 * Xtr[:, i5], md.ANNUALISE * Xtr[:, i20], s=4, color=cs.GREY, alpha=0.35, rasterized=True, label="training months")
-a2.scatter(100 * Xtr[near_raw, i5], md.ANNUALISE * Xtr[near_raw, i20], s=18, color=cs.BLUE, label="20 nearest on raw features")
-a2.scatter(100 * Xtr[near_sc, i5], md.ANNUALISE * Xtr[near_sc, i20], s=18, color=cs.MAROON, marker="s", label="20 nearest on standardised features")
-a2.scatter([100 * q[i5]], [md.ANNUALISE * q[i20]], s=60, color=cs.AMBER, marker="*", zorder=4, label="the month being predicted")
-a2.set_xlabel("5-day return (%)")
-a2.set_ylabel("20-day volatility (% a year)")
-a2.legend()
-
-cs.title(a3, "Useless features hurt a neighbour model far more than a linear one", 3)
-a3.plot([e for e, *_ in noise_e], [k for _, k, _ in noise_e], color=cs.MAROON, marker="o", label="k = 20 neighbours, standardised")
-a3.plot([e for e, *_ in noise_e], [l for *_, l in noise_e], color=cs.BLUE, marker="o", label="linear regression")
-a3.set_xlabel("Number of random noise features added to the seven real ones")
-a3.set_ylabel("Test RMSE (volatility points)")
-# where the linear model takes the lead, and the far end the table highlights
-n5, k5, l5 = noise_e[1]
-n50, k50, l50 = noise_e[-1]
-cs.note(a3, f"{n5} noise features: neighbours {k5:.2f},\nlinear {l5:.2f}", (n5, k5), (20, -20))
-cs.note(a3, f"{n50} added: neighbours {k50:.2f}", (n50, k50), (-6, -60))
-a3.set_ylim(12.0, 14.9)
-a3.legend()
-cs.save(fig, OUT / "knn.svg")
+fig, ax = plt.subplots(figsize=(8, 6))
+for name, colour in [("up", cs.BLUE), ("down", cs.MAROON)]:
+    part = ten[classes == name]
+    ax.scatter(part.ret, part.before, s=60, color=colour, alpha=0.85, zorder=3, label=f"a training row: the next day closed {name}")
+ax.scatter(q[0, 0], q[0, 1], s=140, marker="*", color=cs.PURPLE, zorder=4, label="the new row, 25 September")
+for i in near:
+    ax.plot([q[0, 0], X[i, 0]], [q[0, 1], X[i, 1]], color=cs.GREY, lw=1, zorder=2, label="_")
+r3 = dist[order[2]]
+ax.add_patch(plt.Circle((q[0, 0], q[0, 1]), r3, fill=False, ls="--", color=cs.PURPLE, lw=1.2))
+offsets = [(-20, 30), (40, -8), (-30, -26)]
+for i, off in zip(near, offsets):
+    cs.note(ax, minus(f"{day(ten.index[i])}: {dist[i]:.2f} away"), (X[i, 0], X[i, 1]), off, dot=False)
+far = order[-1]
+cs.note(ax, minus(f"{day(ten.index[far])}: {dist[far]:.2f} away"), (X[far, 0], X[far, 1]), (-10, -30), dot=False)
+ax.set_aspect("equal")                                  # one percentage point is as long across as up, as in the distance
+ax.set_xlim(-3.6, 4.0)
+ax.set_ylim(-2.6, 4.0)
+ax.set_xlabel("Tesla's return that day (%)")
+ax.set_ylabel("Tesla's return the day before (%)")
+cs.title(ax, "Ten rows of Tesla and the three nearest to 25 September")
+ax.legend()
+cs.save(fig, OUT / "ten-rows.svg")
