@@ -67,7 +67,6 @@ Or with plain Python 3.12: `pip install -r requirements.txt`, then `python run.p
 | [Nearest neighbours: predict what similar past cases did](https://ankurtrapasiya.com/posts/nearest-neighbours/) | [`nearest-neighbours/knn.py`](nearest-neighbours/knn.py) |
 | [Portfolio optimisation: choosing the weights](https://ankurtrapasiya.com/posts/portfolio-optimisation/) | [`portfolio-optimisation/random_portfolios.py`](portfolio-optimisation/random_portfolios.py) |
 | [Probability: how often something happens](https://ankurtrapasiya.com/posts/probability-basics/) | [`probability-basics/probability.py`](probability-basics/probability.py) |
-| [Quantitative finance in ten ideas](https://ankurtrapasiya.com/posts/quant-finance-in-ten-ideas/) | [`quant-finance-in-ten-ideas/ten_ideas.py`](quant-finance-in-ten-ideas/ten_ideas.py) |
 | [Random forests: bagging with one extra rule](https://ankurtrapasiya.com/posts/random-forests/) | [`random-forests/random_forest.py`](random-forests/random_forest.py) |
 | [Regression vs classification: predicting a number or a label](https://ankurtrapasiya.com/posts/regression-vs-classification/) | [`regression-vs-classification/two_questions.py`](regression-vs-classification/two_questions.py) |
 | [Returns compound: multiply, never add](https://ankurtrapasiya.com/posts/returns-compound/) | [`returns-compound/returns.py`](returns-compound/returns.py) |

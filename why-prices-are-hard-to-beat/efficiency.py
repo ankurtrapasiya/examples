@@ -2,11 +2,13 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pandas", "matplotlib"]
 # ///
-"""Numbers and chart for the post "Why prices are hard to beat".
+"""Numbers and chart for the post "Why prices are hard to beat: efficiency, random walks and a roulette wheel".
 
-Random-walk checks on SPY (autocorrelation, up-after-up, streak lengths against a shuffled
-series), a pair-trade z-score on GS against XOM, and a doubling-rule simulation on an American
-roulette wheel with a bankroll sweep.  Run:  uv run examples/why-prices-are-hard-to-beat/efficiency.py
+One company: Google (Alphabet, GOOGL). Prices: one year of closes, adjusted for dividends, to
+23 September 2026, the last trading day before the post's date, downloaded once from Yahoo
+Finance by examples/fetch_recent.py and kept in prices.csv next to this file, so the numbers
+never move.
+Run:  uv run examples/why-prices-are-hard-to-beat/efficiency.py
 """
 import sys
 from pathlib import Path
@@ -17,139 +19,105 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("why-prices-are-hard-to-beat")
 
 
 def p(label, value):
-    print(f"{label:<66} {value}")
+    print(f"{label:<70} {value}")
 
 
-px = md.prices()
-r = md.daily_returns(px)
-spy = r["SPY"]
+# Prices to the cent, as the post's table shows them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2)["GOOGL"]
+year = (px / px.shift(1) - 1).dropna() * 100     # daily returns in percent
+nxt = year.shift(-1)                             # the next day's return, beside each day
+ten = year.tail(10)                              # the post's table: the last ten days
+day = lambda d: f"{d.day} {d:%b}"
+minus = lambda s: s.replace("-", "−")            # chart labels use the same minus sign as the axis ticks
+total = lambda r: (np.prod(1 + r / 100) - 1) * 100   # returns compound: multiply the growth factors
 
-print("\n== is SPY a random walk? ==")
-p("days", f"{len(spy)}")
-for lag in (1, 2, 5):
-    p(f"autocorrelation of daily returns at lag {lag}", f"{spy.autocorr(lag):+.3f}")
-up = spy > 0
-p("share of up days", f"{up.mean():.1%}")
-p("P(up | yesterday up) / P(up | yesterday down)", f"{up[up.shift(1) == True].mean():.1%} / {up[up.shift(1) == False].mean():.1%}")
+# ------------------------------------------------------------ the ten days ----
+print("== ten days: close in dollars, return and next day's return in percent ==")
+p(f"{day(px.index[-11])}: close (the day before the ten)", f"{px.iloc[-11]:.2f}")
+for d in ten.index:
+    after = f"{nxt[d]:+.2f}" if pd.notna(nxt[d]) else "(the prices end here)"
+    p(f"{day(d)}: close / return / next day's return", f"{px[d]:.2f} / {ten[d]:+.2f} / {after}")
+d = ten.index[2]
+p(f"{day(d)}: close the day before / that day / return", f"{px[ten.index[1]]:.2f} / {px[d]:.2f} / {(px[d] / px[ten.index[1]] - 1) * 100:+.2f}%")
+assert (ten.iloc[:3] > 0).all() and ten.iloc[3] < 0      # three up days in a row, then a down day
+up10 = ten > 0
+pairs10 = pd.DataFrame({"day": ten, "next": nxt[ten.index]}).dropna()   # nine pairs inside the table
+p("ten days: up days / down days", f"{up10.sum()} / {(~up10).sum()}")
+p("ten days: pairs of a day and the next day", len(pairs10))
+p("ten days: after an up day, the next day was up", f"{(pairs10.next[pairs10.day > 0] > 0).sum()} of {(pairs10.day > 0).sum()}")
+p("ten days: after a down day, the next day was up", f"{(pairs10.next[pairs10.day < 0] > 0).sum()} of {(pairs10.day < 0).sum()}")
+p("ten days: correlation of a day's return with the next day's", f"{pairs10.day.corr(pairs10.next):+.2f}")
 
+# ---------------------------------------------------------------- the year ----
+print("\n== the year ==")
+up, prev_up = year > 0, (year > 0).shift(1)      # prev_up is missing on the first day: no day before it
+assert (year != 0).all()                         # no day closed unchanged, so every day is up or down
+p("first / last day of returns / number of days", f"{year.index[0]:%d %B %Y} / {year.index[-1]:%d %B %Y} / {len(year)}")
+p("up days / down days / share of up days", f"{up.sum()} / {(~up).sum()} / {up.mean():.1%}")
+after_up, after_down = up[prev_up == True], up[prev_up == False]   # noqa: E712
+p("after an up day: days / up days / share", f"{len(after_up)} / {after_up.sum()} / {after_up.mean():.1%}")
+p("after a down day: days / up days / share", f"{len(after_down)} / {after_down.sum()} / {after_down.mean():.1%}")
+p("up days after an up day, if the share were that of all days", f"{len(after_up) * up.mean():.1f}")
+assert len(after_up) + len(after_down) == len(year) - 1 and after_up.sum() + after_down.sum() == up.sum()
+p("first close / last close / change over the year", f"{px.iloc[0]:.2f} / {px.iloc[-1]:.2f} / {(px.iloc[-1] / px.iloc[0] - 1) * 100:+.1f}%")
+p("average up day / average down day (percent)", f"{year[up].mean():+.2f} / {year[~up].mean():+.2f}")
+pairs = pd.DataFrame({"day": year, "next": nxt}).dropna()
+rho = pairs.day.corr(pairs.next)
+sd_luck = 1 / np.sqrt(len(year))                 # for independent returns: variance 1/T
+p("pairs of a day and the next day", len(pairs))
+p("correlation of a day's return with the next day's", f"{rho:+.3f}")
+p("its standard deviation for independent days, 1/sqrt(250) / twice that", f"{sd_luck:.3f} / {2 * round(sd_luck, 3):.3f}")
+p("the correlation in those standard deviations", f"{round(rho, 3) / round(sd_luck, 3):.1f}")
+# A roulette wheel with 18 red, 18 black and 1 green pocket: a $1 bet on red.
+print("\n== the wheel ==")
+p("probability of red on a spin, 18/37", f"{18 / 37:.1%}")
+p("expected value of a $1 bet on red, (18 - 19)/37 dollars", f"{(18 - 19) / 37:+.3f}")
 
-def longest_run(s):
-    best = cur = 0; prev = None
-    for v in s:
-        cur = cur + 1 if v == prev else 1; prev = v; best = max(best, cur)
-    return best
+# ------------------------------------------------------------ twenty rules ----
+# A rule looks k trading days back: it holds Google today if that day was an up day (or, for the
+# other ten rules, a down day) and holds cash, with a return of zero, on the other days.
+# The rules look up to ten days back, so the test uses the last 240 days, in two halves of 120.
+print("\n== rules that look at one earlier day, on two halves of 120 days ==")
+test = year.index[10:]
+first, second = test[:120], test[120:]
+p("first half / second half", f"{first[0]:%d %b %Y} to {first[-1]:%d %b %Y} / {second[0]:%d %b %Y} to {second[-1]:%d %b %Y}")
+hold = (total(year[first]), total(year[second]))
+p("hold every day: first half / second half", f"{hold[0]:+.1f}% / {hold[1]:+.1f}%")
+rows = []
+for k in range(1, 11):
+    for side in (True, False):
+        held = up.shift(k) == side               # True on the days the rule holds Google
+        rows.append((k, "up" if side else "down", total(year[first][held[first]]), total(year[second][held[second]]), int(held[first].sum())))
+rules = pd.DataFrame(rows, columns=["back", "side", "first", "second", "held"])
+for _, x in rules.iterrows():
+    p(f"hold after {'an up' if x.side == 'up' else 'a down'} day {x.back} back: first / second / days held in first", f"{x['first']:+.1f}% / {x.second:+.1f}% / {x.held}")
+one_up, one_down = rules.iloc[0], rules.iloc[1]
+# The two rules that look one day back hold every day between them, so their growth factors multiply to holding every day.
+assert abs((1 + one_up["first"] / 100) * (1 + one_down["first"] / 100) - (1 + hold[0] / 100)) < 1e-9
+p("first half: growth factors of the two one-day rules, multiplied", f"{1 + one_up['first'] / 100:.3f} x {1 + one_down['first'] / 100:.3f} = {round(1 + one_up['first'] / 100, 3) * round(1 + one_down['first'] / 100, 3):.3f}")
+best = rules.loc[rules["first"].idxmax()]
+p("best rule of the first half", f"after a {best.side} day {best.back} back: {best['first']:+.1f}% on {best.held} days held, then {best.second:+.1f}%")
+winners = rules[rules["first"] > hold[0]]
+p("rules above holding every day in the first half", len(winners))
+p("of those, above holding every day in the second half", int((winners.second > hold[1]).sum()))
+p("rules above holding every day in the second half", int((rules.second > hold[1]).sum()))
+p("rank of the first half's best rule in the second half (1 = best of 20)", int((rules.second > best.second).sum()) + 1)
 
-
-rng = np.random.default_rng(0)
-shuffled = [longest_run(rng.permutation(up.values)) for _ in range(1000)]
-p("longest run of same-direction days, real SPY", f"{longest_run(up.values)}")
-p("longest run in 1,000 shuffles of the same days: median / 95th pct", f"{np.median(shuffled):.0f} / {np.percentile(shuffled, 95):.0f}")
-# streak-following rule vs reversal rule
-pos_follow = up.astype(float).shift(1).fillna(0)
-pos_fade = (~up).astype(float).shift(1).fillna(0)
-p("hold after an up day, no costs: total / buy and hold", f"{np.prod(1 + pos_follow * spy) - 1:+.1%} / {np.prod(1 + spy) - 1:+.1%}")
-p("hold after a down day, no costs: total", f"{np.prod(1 + pos_fade * spy) - 1:+.1%}")
-trades = pos_fade.diff().abs().fillna(0)         # 1 on each day the position changes
-p("position changes of the down-day rule", f"{int(trades.sum())}")
-for cost in (0.001, 0.005):
-    p(f"down-day rule at {cost:.1%} a change: total", f"{np.prod(1 + pos_fade * spy - trades * cost) - 1:+.1%}")
-
-print("\n== a pair: GS against XOM ==")
-ratio = np.log(px["GS"] / px["XOM"])
-z = (ratio - ratio.rolling(60).mean()) / ratio.rolling(60).std()
-p("log price ratio, 60-day z-score: min / max", f"{z.min():.1f} / {z.max():.1f}")
-p("days beyond |z| > 2", f"{(z.abs() > 2).sum()} of {z.notna().sum()}")
-# after |z|>2, did the ratio move back toward the mean over the next 20 days?
-sig = z[(z.abs() > 2)]
-back = []
-for d in sig.index:
-    i = z.index.get_loc(d)
-    if i + 20 < len(z):
-        back.append(abs(z.iloc[i + 20]) < abs(z.iloc[i]))
-p("after |z| > 2, share of cases closer to the mean 20 days later", f"{np.mean(back):.0%} of {len(back)}")
-corr60 = r["GS"].rolling(60).corr(r["XOM"])
-p("rolling 60-day correlation GS-XOM: min / max", f"{corr60.min():.2f} / {corr60.max():.2f}")
-
-print("\n== the doubling rule on American roulette ==")
-P_WIN, TARGET, SPINS = 18 / 38, 40, 2000
-
-
-def play(rng, bankroll=None):
-    w = np.zeros(SPINS + 1); bet, total = 1, 0
-    for s in range(1, SPINS + 1):
-        if total >= TARGET:
-            w[s:] = total; break
-        if bankroll is not None:
-            if bankroll + total <= 0:
-                w[s:] = -bankroll; break
-            bet = min(bet, bankroll + total)
-        if rng.random() < P_WIN:
-            total += bet; bet = 1
-        else:
-            total -= bet; bet *= 2
-        w[s] = total
-    return w
-
-
-rng = np.random.default_rng(7)
-p("P(win a spin) / expected value per dollar", f"{P_WIN:.4f} / {P_WIN - (1 - P_WIN):+.4f}")
-for k in (6, 8, 10):
-    p(f"P({k} losses in a row) / already lost / next bet", f"{(1 - P_WIN) ** k:.2%} / {2 ** k - 1} / {2 ** k}")
-ten = np.array([play(rng) for _ in range(10)])
-sweep = []
-for bk in [63, 127, 255, 511, 1023, 2047, None]:
-    plays = np.array([play(rng, bk) for _ in range(2000)]); f = plays[:, -1]
-    hit = (f >= TARGET).mean(); bust = (bk is not None) and (f <= -bk).mean() or 0.0
-    sweep.append((bk, hit, bust, f.mean(), np.median(f)))
-    p(f"bankroll {str(bk) if bk else 'unlimited':>9}: reach +40 / lose all / mean / median", f"{hit:.1%} / {bust:.1%} / {f.mean():+.1f} / {np.median(f):+.0f}")
-p("unlimited: median spins to reach +40", f"{np.median([(row != row[-1]).sum() for row in plays]):.0f}")
-
-# ------------------------------------------------------------------ chart ----
+# ------------------------------------------------------------------ charts ----
 cs.apply()
-fig, (a1, a2, a3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
-
-cs.title(a1, "SPY's daily return against the previous day's: a small negative slope", 1)
-a1.scatter(100 * spy.shift(1), 100 * spy, s=5, color=cs.GREY, alpha=0.5, rasterized=True, label="one trading day")
-a1.axhline(0, color=cs.GREY, lw=0.8); a1.axvline(0, color=cs.GREY, lw=0.8)
-b = spy.autocorr(1)
-xs = np.linspace(-8, 8, 10)
-a1.plot(xs, b * xs, color=cs.MAROON, label=f"fitted line, slope {b:+.3f}")
-day = spy.idxmin()
-cs.note(a1, f"{day:%-d %b %Y}: {spy[day]:+.1%}\nafter {spy.shift(1)[day]:+.1%}".replace("-", "\u2212"),
-        (100 * spy.shift(1)[day], 100 * spy[day]), (-30, 6))
-a1.set_xlabel("Yesterday's return (%)")
-a1.set_ylabel("Today's return (%)")
-a1.legend()
-
-cs.title(a2, "A pair's z-score: how far GS has drifted from XOM, in 60-day standard deviations", 2)
-a2.plot(z.index, z, color=cs.MAROON, lw=1, label="z-score of the GS/XOM price ratio")
-for lvl, lab in [(2, "plus or minus 2: the usual entry signal"), (-2, "_")]:
-    a2.axhline(lvl, color=cs.BLUE, lw=1, ls="--", label=lab)
-a2.axhline(0, color=cs.GREY, lw=0.8)
-cs.note(a2, f"low {z.min():.1f}".replace("-", "\u2212"), (z.idxmin(), z.min()), (24, 0))
-cs.note(a2, f"high +{z.max():.1f}", (z.idxmax(), z.max()), (24, 0))
-a2.text(0.02, 0.04, f"beyond \u00b12 on {(z.abs() > 2).sum()} days", transform=a2.transAxes, fontsize=9, gid="chart-note")
-a2.set_xlabel("Date")
-a2.set_ylabel("z-score")
-a2.legend()
-
-cs.title(a3, "The doubling rule on American roulette: hit rate rises with the bankroll, the mean does not", 3)
-xs = [bk if bk else 4095 for bk, *_ in sweep]
-a3.plot(xs, [100 * h for _, h, *_ in sweep], color=cs.MAROON, marker="o", ms=4, label="plays that reach +40 (%)")
-a3.plot(xs, [m for *_, m, _ in sweep], color=cs.BLUE, marker="o", ms=4, label="mean final winnings (dollars)")
-a3.axhline(0, color=cs.GREY, lw=0.8)
-lo, mid, hi = sweep[0], sweep[2], sweep[5]
-cs.note(a3, f"${lo[0]}: {lo[1]:.0%} reach +40", (lo[0], 100 * lo[1]), (14, -24))
-cs.note(a3, f"${hi[0]:,}: {hi[1]:.0%}", (hi[0], 100 * hi[1]), (-14, -26))
-cs.note(a3, f"\\${mid[0]}: mean \u2212\\${abs(mid[3]):.1f}", (mid[0], mid[3]), (14, 24))
-a3.set_xscale("log", base=2); a3.set_xticks(xs); a3.set_xticklabels([str(bk) if bk else "no limit" for bk, *_ in sweep])
-a3.set_xlabel("Bankroll (dollars, log scale)")
-a3.set_ylabel("Percent of plays, or dollars")
-a3.legend()
-cs.save(fig, OUT / "efficiency.svg")
+fig, ax = plt.subplots(figsize=(8, 5.4))
+ax.scatter(pairs.day, pairs.next, color=cs.MAROON, s=16, alpha=0.75, zorder=3, label=f"one day and the next day, {len(pairs)} pairs")
+xs = np.array([pairs.day.min(), pairs.day.max()])
+slope = pairs.next.cov(pairs.day) / pairs.day.var()
+ax.plot(xs, pairs.next.mean() + slope * (xs - pairs.day.mean()), color=cs.BLUE, lw=2, label="the straight line that fits the dots best")
+cs.note(ax, minus(f"{day(d)} 2026:\n{year[d]:+.2f}%, then {nxt[d]:+.2f}%"), (year[d], nxt[d]), (26, -46))
+ax.set_xlabel("Google's return on a day (%)")
+ax.set_ylabel("Google's return on the next day (%)")
+cs.title(ax, "Google's return on a day against its return on the next day")
+ax.legend()
+cs.save(fig, OUT / "next-day.svg")

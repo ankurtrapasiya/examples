@@ -18,3 +18,10 @@ px.index.name = "date"
 px.to_csv(out)
 print(f"wrote {out}: {px.shape[0]} days, {px.index[0].date()} to {px.index[-1].date()}")
 print(px.tail(12))
+
+# A share split inside the year is kept too: the closes before it are divided by its ratio.
+start = end - pd.DateOffset(years=1)
+rows = [(d.date(), t, ratio) for t in tickers for d, ratio in yf.Ticker(t).splits.tz_localize(None).items() if start <= d < end]
+if rows:
+    pd.DataFrame(rows, columns=["date", "ticker", "ratio"]).to_csv(out.with_name("splits.csv"), index=False)
+    print(f"wrote splits.csv: {rows}")
