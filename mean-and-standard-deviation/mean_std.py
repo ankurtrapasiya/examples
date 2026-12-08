@@ -101,10 +101,15 @@ p(f"{low:%d %B %Y}: return / distance from the mean / in standard deviations", f
 assert round(gap / round(s, 2), 1) == round(z[low], 1)
 tail = 2 * normal.cdf(z[low])                    # a normal day at least that far from the mean, either side
 p("normal distribution: one value in", f"{1 / tail:,.0f}")
+# The post says "fewer than one in 500,000": true unrounded, from 7.49 / 1.57 and from the 4.8 shown.
+shown = [gap / round(s, 2), round(gap / round(s, 2), 1)]
+p("the same from the digits shown, 7.49 / 1.57 and 4.8: one value in", " / ".join(f"{1 / (2 * normal.cdf(x)):,.0f}" for x in shown))
+assert min([1 / tail] + [1 / (2 * normal.cdf(x)) for x in shown]) > 500_000
 zbig = (round(ten[big], 2) - round(m, 2)) / round(s, 2)
 p(f"{day(big)}: (return - year's mean) / year's standard deviation", f"{round(ten[big], 2) - round(m, 2):.2f} / {round(s, 2):.2f} = {zbig:.2f}")
 assert round(zbig, 2) == round(z[big], 2)
-p(f"days of the year at least as far from the mean as {day(big)}", f"{(z.abs() >= abs(z[big])).sum()} of {len(year)}")
+far = (z.abs() >= abs(z[big])).sum()
+p(f"days of the year at least as far from the mean as {day(big)}", f"{far} of {len(year)}, one day in {len(year) / far:.0f}")
 
 # ------------------------------------------------------------------ charts ----
 cs.apply()
