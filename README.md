@@ -75,6 +75,7 @@ Or with plain Python 3.12: `pip install -r requirements.txt`, then `python run.p
 | [Scoring a model: a number means nothing without a split, a metric and a baseline](https://ankurtrapasiya.com/posts/scoring-a-model/) | [`scoring-a-model/scoring.py`](scoring-a-model/scoring.py) |
 | [Value is an estimate: discounting, growth and the margin of safety](https://ankurtrapasiya.com/posts/value-is-an-estimate/) | [`value-is-an-estimate/valuation.py`](value-is-an-estimate/valuation.py) |
 | [What a trade really costs](https://ankurtrapasiya.com/posts/what-a-trade-costs/) | [`what-a-trade-costs/costs.py`](what-a-trade-costs/costs.py) |
+| [What is quantitative finance?](https://ankurtrapasiya.com/posts/what-is-quantitative-finance/) | [`what-is-quantitative-finance/quant.py`](what-is-quantitative-finance/quant.py) |
 | [What machine learning is: rules learned from examples](https://ankurtrapasiya.com/posts/what-is-machine-learning/) | [`what-is-machine-learning/fraud_rules.py`](what-is-machine-learning/fraud_rules.py) |
 | [Why prices are hard to beat: efficiency, random walks and a roulette wheel](https://ankurtrapasiya.com/posts/why-prices-are-hard-to-beat/) | [`why-prices-are-hard-to-beat/efficiency.py`](why-prices-are-hard-to-beat/efficiency.py) |
 

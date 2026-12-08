@@ -5,13 +5,14 @@
 """Download one year of daily adjusted closes for one post and keep them next to its script, so
 the post's numbers never move. The year ends on the last trading day before the post's date, so
 a post never shows a price from after it was published.
-Run:  uv run examples/fetch_recent.py <post-folder> <post-date YYYY-MM-DD> SPY TSLA"""
+Run:  uv run examples/fetch_recent.py <post-folder> <post-date YYYY-MM-DD> SPY TSLA [--dividends]"""
 import sys
 from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
-folder, end, tickers = sys.argv[1], pd.Timestamp(sys.argv[2]), sys.argv[3:]
+folder, end = sys.argv[1], pd.Timestamp(sys.argv[2])
+tickers = [a for a in sys.argv[3:] if not a.startswith("--")]
 out = Path(__file__).resolve().parent / folder / "prices.csv"
 px = yf.download(tickers, start=end - pd.DateOffset(years=1), end=end, auto_adjust=True, progress=False)["Close"][tickers].dropna().round(4)
 px.index.name = "date"
@@ -25,3 +26,14 @@ rows = [(d.date(), t, ratio) for t in tickers for d, ratio in yf.Ticker(t).split
 if rows:
     pd.DataFrame(rows, columns=["date", "ticker", "ratio"]).to_csv(out.with_name("splits.csv"), index=False)
     print(f"wrote splits.csv: {rows}")
+
+# --dividends: every dividend on record before the post's date, and the year's closes without the dividend adjustment.
+if "--dividends" in sys.argv:
+    div = pd.concat({t: yf.Ticker(t).dividends.tz_localize(None) for t in tickers}, names=["ticker", "date"]).rename("dividend").reset_index()
+    div = div[div.date < end].assign(date=lambda d: d.date.dt.date)[["date", "ticker", "dividend"]]
+    div.to_csv(out.with_name("dividends.csv"), index=False)
+    quoted = yf.download(tickers, start=start, end=end, auto_adjust=False, progress=False)["Close"][tickers].dropna().round(4)
+    quoted.index.name = "date"
+    quoted.to_csv(out.with_name("quoted.csv"))
+    print(f"wrote dividends.csv ({len(div)} rows) and quoted.csv; last quoted closes:")
+    print(quoted.tail(3))

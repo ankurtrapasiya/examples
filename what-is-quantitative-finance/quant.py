@@ -4,156 +4,148 @@
 # ///
 """Numbers and the chart for the post "What is quantitative finance?".
 
-Part 1 uses made-up round numbers for a few well-known names, so every number can be redone by
-hand: a written rule, a return split into the market's part and the rest, the fee of two and
-twenty, three ways to judge a fund, leverage, and the exposure of a 130/30 fund.
-Part 2 judges one portfolio three ways on the blog data (five tickers, 2020-2025).
+One company: Tesla (TSLA), with the market measured by SPY, a fund that tracks the S&P 500.
+Prices: one year of adjusted closes to 28 August 2026, the last trading day before the post's
+date, downloaded once from Yahoo Finance by examples/fetch_recent.py and kept in prices.csv next
+to this file, so the numbers never move.
 Run:  uv run examples/what-is-quantitative-finance/quant.py
 """
 import sys
 from pathlib import Path
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("what-is-quantitative-finance")
-K = np.sqrt(md.TRADING_DAYS)
+N = 3            # the rule's average: this many closes, the day's own close included
+START = 100      # dollars at the start of the year, for the chart
+YEAR = 252       # trading days in a year
 
 
 def p(label, value):
-    print(f"{label:<78} {value}")
+    print(f"{label:<74} {value}")
 
 
-# ------------------------------------------------- part 1: made-up numbers ----
-print("== made-up: a written rule on WMT ==")
-N_DAYS, DOLLARS = 5, 10_000
-p("the rule: days in the average / dollars held when the rule says hold", f"{N_DAYS} / {DOLLARS:,}")
-weeks = {"week A": [96.0, 98.0, 97.0, 101.0, 103.0], "week B": [103.0, 102.0, 100.0, 98.0, 97.0]}
-for name, closes in weeks.items():
-    avg, last = sum(closes) / N_DAYS, closes[-1]
-    p(f"{name}: closes / their average / Friday's close / the rule says",
-      f"{' '.join(f'{c:.0f}' for c in closes)} / {avg:.1f} / {last:.0f} / {'hold' if last > avg else 'cash'}")
-assert sum(weeks["week A"]) / 5 == 99.0 and sum(weeks["week B"]) / 5 == 100.0
+# Prices to the cent, as the post's table shows them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2)
+close = px.TSLA
+ret = (px / px.shift(1) - 1).dropna()        # daily returns as fractions
+day = lambda d: f"{d.day} {d:%b}"
+long_day = lambda d: f"{d.day} {d:%B %Y}"
 
-print("\n== made-up: DIS, the market's part of a return and the rest ==")
-beta, r_mkt, r_dis = 1.2, 0.10, 0.15
-p("beta / market return / DIS return", f"{beta} / {r_mkt:+.0%} / {r_dis:+.0%}")
-p("the market's part: beta x market return", f"{beta * r_mkt:+.0%}")
-p("the rest (alpha), in percentage points", f"{100 * (r_dis - beta * r_mkt):+.0f}")
-p("DIS return minus the market's return, in percentage points", f"{100 * (r_dis - r_mkt):+.0f}")
+# ---------------------------------------------------------------- the rule ----
+# At each close: is the close above the average of the last N closes? Then hold Tesla on the
+# next trading day; otherwise hold cash, which returns zero. A day with no answer yet is cash.
+average = close.rolling(N).mean()
+answer = close > average                      # False while the average does not exist yet
+held = answer.shift(1, fill_value=False).reindex(ret.index)
+rule = ret.TSLA.where(held, 0.0)
 
-print("\n== made-up: two and twenty on each 100 dollars in a fund ==")
-MGMT, INCENTIVE = 0.02, 0.20
+print("== ten days: Tesla's close in dollars, return in percent, the rule ==")
+ten = close.index[-11:]                       # the day before the ten days, then the ten days
+for d in ten:
+    r = f"{100 * ret.TSLA[d]:+.2f}" if d != ten[0] else "     "
+    a = f"{average[d]:.2f} -> {'hold Tesla' if answer[d] else 'hold cash'}" if d in ten[N - 1:] else "(fewer than three closes in the table)"
+    p(f"{day(d)}: close / return / average of {N} closes -> the rule's answer for the next day", f"{close[d]:.2f} / {r} / {a}")
+top = ten[5]                                  # the day of the post's opening question
+nxt = ten[6]
+p(f"{day(top)}: close the day before / close / return", f"{close[ten[4]]:.2f} / {close[top]:.2f} / {100 * round(close[top] / close[ten[4]] - 1, 4):+.2f}%")
+three = close[ten[3:6]]
+p(f"{day(top)}: the three closes / their average", f"{' + '.join(f'{c:.2f}' for c in three)} = {three.sum():.2f} / {three.sum() / N:.2f}")
+assert round(three.sum() / N, 2) == round(average[top], 2) and answer[top]
+p(f"{day(nxt)}: the rule held Tesla, whose return was", f"{100 * ret.TSLA[nxt]:+.2f}%")
+window = ten[N:]                              # days of the table on which the rule had an answer
+p("days of the table with an answer from the day before / first / last", f"{len(window)} / {day(window[0])} / {day(window[-1])}")
+p("of those, days the rule held Tesla", f"{int(held[window].sum())}: {', '.join(day(d) for d in window[held[window]])}")
+rule_ten = (1 + rule[window]).prod() - 1
+tesla_ten = close[ten[-1]] / close[ten[N - 1]] - 1
+p(f"{day(window[0])} to {day(window[-1])}: the rule / Tesla held every day", f"{rule_ten:+.1%} / {tesla_ten:+.1%}")
+assert abs((1 + ret.TSLA[window]).prod() - 1 - tesla_ten) < 1e-12
 
+# ---------------------------------------------------------------- the year ----
+print("\n== the year: the rule tested on every day ==")
+p("first close / last close / number of closes / number of daily returns", f"{long_day(px.index[0])} / {long_day(px.index[-1])} / {len(px)} / {len(ret)}")
+p("Tesla's first close / last close", f"{close.iloc[0]:.2f} / {close.iloc[-1]:.2f}")
+decided = held[average.shift(1).reindex(ret.index).notna()]   # days whose day before has an average
+p("days with an answer from the day before / held Tesla / held cash", f"{len(decided)} / {int(decided.sum())} / {len(decided) - int(decided.sum())}")
+assert int(held.sum()) == int(decided.sum())
+p("days in cash, the days with no answer yet included / of", f"{len(held) - int(held.sum())} / {len(held)} ({1 - held.mean():.1%})")
+changes = int((held.astype(int).diff().abs()).sum())          # the first day is cash, so every entry is counted
+p("times the rule changed between cash and Tesla (each one a trade)", changes)
 
-def fee(r):
-    """2% of the money, plus 20% of the return above that 2% (no second part in a poor year)."""
-    return MGMT + INCENTIVE * max(r - MGMT, 0.0)
+total = {"Tesla": close.iloc[-1] / close.iloc[0] - 1, "rule": (1 + rule).prod() - 1, "market": px.SPY.iloc[-1] / px.SPY.iloc[0] - 1}
+pct = {k: round(100 * v, 1) for k, v in total.items()}       # the post shows yearly returns to one decimal
+for k in total:
+    p(f"{k}: return for the year / what {START} dollars became", f"{pct[k]:+.1f}% / {START * (1 + total[k]):.2f}")
+p("the rule minus Tesla held every day, in percentage points", f"{pct['rule'] - pct['Tesla']:+.1f}")
+assert abs((1 + ret.TSLA).prod() - 1 - total["Tesla"]) < 1e-12
 
-
-for label, r in [("good year", 0.15), ("small year", 0.03), ("bad year", -0.10)]:
-    f = fee(r)
-    part = f"{f / r:.1%}" if r > 0 else "no gain to divide"
-    p(f"{label}: return before fees / 2% fee / 20% fee / whole fee / investor's return / manager's part of the gain",
-      f"{r:+.0%} / {MGMT:.2%} / {f - MGMT:.2%} / {f:.2%} / {r - f:+.2%} / {part}")
-assert round(fee(0.15), 4) == 0.046 and round(fee(0.03), 4) == 0.022 and fee(-0.10) == 0.02
-after_bad = 100 * (1 - 0.10 - fee(-0.10))
-p("high-water mark: 100 dollars after the bad year and its fee", f"{after_bad:.2f}")
-p("then +10% before fees: value / still below the high-water mark of 100", f"{after_bad * 1.10:.2f} / {after_bad * 1.10 < 100}")
-
-print("\n== made-up: one fund judged three ways against an index ==")
-RF = 0.03
-judged = {"fund": (0.11, 0.08), "index": (0.15, 0.20)}          # return, volatility
-for name, (ret, vol) in judged.items():
-    p(f"{name}: return / volatility / Sharpe ratio = (return - {RF:.0%}) / volatility", f"{ret:+.0%} / {vol:.0%} / {(ret - RF) / vol:.2f}")
-p("fund minus index, in percentage points", f"{100 * (judged['fund'][0] - judged['index'][0]):+.0f}")
-
-print("\n== made-up: leverage on NFLX ==")
-own, borrowed = 100.0, 100.0
-for move in (0.10, -0.10):
-    gain = (own + borrowed) * move
-    p(f"own {own:.0f}, borrowed {borrowed:.0f}, price {move:+.0%}: gain in dollars / in percent of own money", f"{gain:+.0f} / {gain / own:+.0%}")
-p("30 dollars borrowed for each 1 of own money: fall in price that loses all of the own money (1/31)", f"{1 / 31:.2%}")
-
-print("\n== made-up: a 130/30 fund with 100 million dollars of capital ==")
-capital = 100.0
-book = pd.Series({"AAPL": 50.0, "MSFT": 45.0, "CVX": 35.0, "F": -18.0, "TSLA": -12.0})   # millions; minus = short
-w = book / capital
-for t in book.index:
-    p(f"{t}: position in millions / weight", f"{book[t]:+.0f} / {w[t]:+.2f}")
-long_, short_ = w[w > 0].sum(), -w[w < 0].sum()
-p("long exposure / short exposure", f"{long_:.0%} / {short_:.0%}")
-p("net exposure (long minus short) = sum of the weights", f"{long_ - short_:.0%} = {w.sum():.2f}")
-p("gross exposure (long plus short) = sum of the absolute weights", f"{long_ + short_:.0%} = {w.abs().sum():.2f}")
-assert round(w.sum(), 9) == 1.0 and round(w.abs().sum(), 9) == 1.6
-side = np.sign(book)
-cases = {"every share falls 10%": pd.Series(-0.10, index=book.index),
-         "longs rise 10%, shorts fall 10%": 0.10 * side,
-         "longs fall 10%, shorts rise 10%": -0.10 * side}
-for name, move in cases.items():
-    pnl = book * move                                              # a short gains when its share falls
-    p(f"{name}: gain on longs / on shorts / total, in millions / in percent of capital / a long-only fund",
-      f"{pnl[book > 0].sum():+.1f} / {pnl[book < 0].sum():+.1f} / {pnl.sum():+.1f} / {pnl.sum() / capital:+.0%} / {move[book > 0].mean():+.0%}")
-
-# ------------------------------------------------------- part 2: real data ----
-px = md.prices()
-r = md.daily_returns(px)
-years = (px.index[-1] - px.index[0]).days / 365.25
-p("\nprices: closes / daily returns / first day / last day / years",
-  f"{len(px):,} / {len(r):,} / {px.index[0]:%-d %B %Y} / {px.index[-1]:%-d %B %Y} / {years:.2f}")
-
-print("\n== worked example: five tickers kept at 20% each, against SPY ==")
-START = 10_000
-five = r.mean(axis=1)                       # each day every ticker is 20% of the money again
-spy = r["SPY"]
+# ------------------------------------------------------- two and twenty ----
+print("\n== scenario: two and twenty on a fund whose return before fees is one of the returns above ==")
+MGMT, SHARE = 2.0, 0.20
 
 
-def judge(x):
-    value = (1 + x).cumprod()
-    dd = value / value.cummax() - 1
-    return {"total": value.iloc[-1] - 1, "end": START * value.iloc[-1], "mean": md.TRADING_DAYS * x.mean(),
-            "vol": K * x.std(), "sharpe": K * x.mean() / x.std(), "mdd": dd.min(), "low": dd.idxmin(), "value": value}
+def fees(r):
+    """Percent of the money: the incentive fee is 20% of the return above the 2%, never negative."""
+    incentive = round(SHARE * max(r - MGMT, 0.0), 2)
+    return incentive, round(MGMT + incentive, 2)
 
 
-j5, js = judge(five), judge(spy)
-for name, j in (("five tickers", j5), ("SPY", js)):
-    p(f"{name}: 10,000 dollars became / return", f"{j['end']:,.0f} / {j['total']:+.1%}")
-    p(f"{name}: average return a year / volatility a year / Sharpe ratio", f"{j['mean']:.2%} / {j['vol']:.2%} / {j['sharpe']:.2f}")
-    p(f"{name}: maximum drawdown / the day of its low", f"{j['mdd']:.1%} / {j['low']:%-d %B %Y}")
-p("return against the benchmark: five tickers minus SPY, in percentage points", f"{100 * (j5['total'] - js['total']):+.1f}")
-p("average return a year: five tickers minus SPY, in percentage points", f"{100 * (j5['mean'] - js['mean']):+.2f}")
-assert f"{j5['mean'] / j5['vol']:.2f}" == f"{j5['sharpe']:.2f}"
-rf_day = 1.02 ** (1 / md.TRADING_DAYS) - 1                         # 2% a year, as the Sharpe post takes it
-p("SPY: Sharpe ratio with a risk-free rate of 2% a year taken off", f"{K * (spy - rf_day).mean() / spy.std():.2f}")
-held = (px / px.iloc[0]).mean(axis=1)                              # 20% each on the first day, never reset
-p("five tickers bought once at 20% each and never reset: 10,000 dollars became / return", f"{START * held.iloc[-1]:,.0f} / {held.iloc[-1] - 1:+.1%}")
-assert held.iloc[-1] > j5["value"].iloc[-1]                        # the daily reset sold what rose
-own = px.iloc[-1] / px.iloc[0] - 1
-p("each ticker held alone, return", " / ".join(f"{t} {own[t]:+.1%}" for t in px.columns))
-no_nvda = judge(r.drop(columns="NVDA").mean(axis=1))
-p("without NVDA, four tickers kept at 25% each: return / Sharpe ratio", f"{no_nvda['total']:+.1%} / {no_nvda['sharpe']:.2f}")
-j21 = judge(five.loc["2021":])
-p("the same five from 2021 (the period of the evaluating post): return / Sharpe ratio", f"{j21['total']:+.1%} / {j21['sharpe']:.2f}")
-p("return from 2020 minus return from 2021, in percentage points", f"{100 * (j5['total'] - j21['total']):+.1f}")
+for name in ("market", "Tesla", "rule"):
+    r = pct[name]
+    incentive, whole = fees(r)
+    part = f"{100 * whole / r:.1f}%" if r > 0 else "no gain"
+    p(f"a fund with the return of {name}: return / incentive fee / whole fee / investor's return / manager's part",
+      f"{r:+.1f} / {incentive:.2f} / {whole:.2f} / {r - whole:+.2f} / {part}")
+assert fees(pct["Tesla"]) == (0.78, 2.78) and fees(pct["market"]) == (3.90, 5.90) and fees(pct["rule"]) == (0.0, 2.0)
+assert fees(4.0) == (0.4, 2.4) and fees(10.0) == (1.6, 3.6)   # the two examples of the cited source
+incentive, whole = fees(15.0)
+p("a year of +15%, the series index's example: whole fee / manager's part", f"{whole:.2f} / {100 * whole / 15:.1f}%")
 
-# ------------------------------------------------------------------ chart ----
+# ------------------------------------------------------- judged three ways ----
+print("\n== scenario: a fund that held Tesla every day, a fund that ran the rule, against the market ==")
+daily = pd.DataFrame({"Tesla": ret.TSLA, "rule": rule, "market": ret.SPY})
+mean = (100 * YEAR * daily.mean()).round(1)                  # average return a year, percent
+vol = (100 * np.sqrt(YEAR) * daily.std()).round(1)           # volatility a year, percent
+sharpe = np.sqrt(YEAR) * daily.mean() / daily.std()          # risk-free rate zero, as the Sharpe post takes it
+for k in daily:
+    against = f"{pct[k] - pct['market']:+.1f}" if k != "market" else "the benchmark"
+    p(f"{k}: return / against the benchmark (points) / average a year / volatility / Sharpe ratio",
+      f"{pct[k]:+.1f}% / {against} / {mean[k]:+.1f}% / {vol[k]:.1f}% / {sharpe[k]:.2f}")
+    assert f"{mean[k] / vol[k]:.2f}" == f"{sharpe[k]:.2f}"   # the post's division of the shown digits
+    assert abs(100 * (total[k] - total["market"]) - (pct[k] - pct["market"])) < 0.1
+p("Tesla's volatility divided by the market's", f"{vol['Tesla'] / vol['market']:.1f}")
+p("Tesla scenario fund after fees: investor's return / the market's return", f"{pct['Tesla'] - fees(pct['Tesla'])[1]:+.2f}% / {pct['market']:+.1f}%")
+
+# ------------------------------------------------------------------- chart ----
 cs.apply()
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "What 10,000 dollars became, January 2020 to October 2025")
-for j, col, lab in ((j5, cs.MAROON, "five tickers kept at 20% each (dollars)"), (js, cs.BLUE, "SPY, the benchmark (dollars)")):
-    ax.plot(j["value"].index, START * j["value"].values, color=col, label=lab)
-cs.note(ax, f"five tickers: {j5['end']:,.0f}", (r.index[-1], j5["end"]), (-8, 8))
-cs.note(ax, f"SPY: {js['end']:,.0f}", (r.index[-1], js["end"]), (-8, 8))
-low = j5["low"]
-cs.note(ax, f"{low:%-d %B %Y}: five tickers {abs(j5['mdd']):.1%} below their high", (low, START * j5["value"][low]), (22, -16))
-ax.set_xlim(right=r.index[-1] + pd.Timedelta(days=15))            # the axis ends with the data; 15 days keep the end dots whole
-ax.set_ylim(0, 1.14 * START * j5["value"].max())                   # room for the end label above the line
+fig, ax = plt.subplots(figsize=(8, 4.8))
+value = START * (1 + daily).cumprod()
+value.loc[px.index[0]] = START                # every line starts at 100 dollars on the first close
+value = value.sort_index()
+lines = [("Tesla", cs.MAROON, "Tesla held every day (dollars)"),
+         ("rule", cs.PURPLE, "the rule: Tesla on some days, cash on the others (dollars)"),
+         ("market", cs.BLUE, "the market fund, the benchmark (dollars)")]
+for k, colour, label in lines:
+    ax.plot(value.index, value[k], color=colour, lw=1.8, label=label)
+last = value.index[-1]
+for k, text in [("market", "the market fund"), ("Tesla", "Tesla"), ("rule", "the rule")]:
+    cs.note(ax, f"{text}: {value[k][last]:.2f}", (last, value[k][last]), (12, 0))
+    assert abs(value[k][last] - START * (1 + total[k])) < 1e-9
+ax.set_xlim(right=last + pd.Timedelta(days=92))              # room for the three end labels
+ax.spines["bottom"].set_bounds(ax.get_xlim()[0], mdates.date2num(last))   # the axis ends on the last day of prices
+ax.set_xticks(pd.date_range("2025-09-01", last, freq="2MS"))  # no tick after the last day of prices
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
 ax.set_xlabel("Date")
-ax.set_ylabel("Value of 10,000 dollars (dollars)")
+ax.set_ylabel(f"Value of {START} dollars (dollars)")
+cs.title(ax, f"What {START} dollars became, {long_day(px.index[0])} to {long_day(px.index[-1])}")
 ax.legend()
-cs.save(fig, OUT / "value.svg")
+cs.save(fig, OUT / "year.svg")
+print()
+for k in value:
+    p(f"chart, {k}: lowest / highest / last value in dollars", f"{value[k].min():.2f} / {value[k].max():.2f} / {value[k][last]:.2f}")
