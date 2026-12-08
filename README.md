@@ -59,9 +59,9 @@ Or with plain Python 3.12: `pip install -r requirements.txt`, then `python run.p
 | [The data is part of the model: splits and outliers](https://ankurtrapasiya.com/posts/data-is-part-of-the-model/) | [`data-is-part-of-the-model/sampling.py`](data-is-part-of-the-model/sampling.py), [`data-is-part-of-the-model/two_tools.py`](data-is-part-of-the-model/two_tools.py) |
 | [Data that lies: the bugs that look like alpha](https://ankurtrapasiya.com/posts/data-that-lies/) | [`data-that-lies/bias.py`](data-that-lies/bias.py) |
 | [Decision trees: a model made of yes/no questions](https://ankurtrapasiya.com/posts/decision-trees/) | [`decision-trees/decision_tree.py`](decision-trees/decision_tree.py) |
-| [Every feature has a timestamp: leakage, scaling and twin features](https://ankurtrapasiya.com/posts/every-feature-has-a-timestamp/) | [`every-feature-has-a-timestamp/leakage.py`](every-feature-has-a-timestamp/leakage.py) |
+| [Every feature has a timestamp: leakage](https://ankurtrapasiya.com/posts/every-feature-has-a-timestamp/) | [`every-feature-has-a-timestamp/leakage.py`](every-feature-has-a-timestamp/leakage.py) |
 | [Expected value: what a risky choice is worth on average](https://ankurtrapasiya.com/posts/expected-value/) | [`expected-value/expected_value.py`](expected-value/expected_value.py) |
-| [Linear regression: the first model, a straight line](https://ankurtrapasiya.com/posts/linear-regression/) | [`linear-regression/linear_regression.py`](linear-regression/linear_regression.py), [`linear-regression/tstat.py`](linear-regression/tstat.py) |
+| [Linear regression: a prediction is a weighted sum](https://ankurtrapasiya.com/posts/linear-regression/) | [`linear-regression/linear_regression.py`](linear-regression/linear_regression.py) |
 | [Machine learning for quantitative finance in ten ideas](https://ankurtrapasiya.com/posts/machine-learning-in-ten-ideas/) | [`machine-learning-in-ten-ideas/ten_ideas.py`](machine-learning-in-ten-ideas/ten_ideas.py) |
 | [Mean and standard deviation: return and risk in two numbers](https://ankurtrapasiya.com/posts/mean-and-standard-deviation/) | [`mean-and-standard-deviation/mean_std.py`](mean-and-standard-deviation/mean_std.py) |
 | [Nearest neighbours: predict what similar past cases did](https://ankurtrapasiya.com/posts/nearest-neighbours/) | [`nearest-neighbours/knn.py`](nearest-neighbours/knn.py) |
