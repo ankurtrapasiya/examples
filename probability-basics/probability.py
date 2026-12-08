@@ -2,92 +2,128 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pandas", "matplotlib"]
 # ///
-"""Numbers and chart for the post "Probability basics".
+"""Numbers and chart for the post "Probability: how often something happens".
 
-Counts come from SPY's daily closes, 2020-2025 (examples/data/prices.csv); the Bayes
-example uses stated assumptions. Run:  uv run examples/probability-basics/probability.py
+One company: Costco (COST). Two events are counted on its trading days: a down day (the close
+is below the close before) and a big day (the close moved more than 2%, up or down).
+Prices: one year of adjusted closes to 4 September 2026, the last trading day before the post's
+date, downloaded once from Yahoo Finance by examples/fetch_recent.py and kept in prices.csv next
+to this file, so the numbers never move.
+Run:  uv run examples/probability-basics/probability.py
 """
 import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("probability-basics")
+BIG = 2   # a big day: the close moved more than this many percent, up or down
 
-px = md.prices(["SPY"])["SPY"]
-r = px.pct_change().dropna()
-up = r > 0
-n = len(r)
 
-# --- 1. a probability from counts ---------------------------------------------------------
-print(f"{n} trading days, {up.sum()} up days: P(up) = {up.sum()}/{n} = {up.mean():.4f}")
+def p(label, value):
+    print(f"{label:<62} {value}")
 
-# --- 2. complement: at least one down day in a five-day week ------------------------------
-p_up = up.mean()
-print(f"P(five up days in a row, if independent) = {p_up:.4f}^5 = {p_up ** 5:.4f}; "
-      f"P(at least one down day) = {1 - p_up ** 5:.4f}")
-weeks = up.groupby(np.arange(n) // 5).agg(["sum", "count"])
-weeks = weeks[weeks["count"] == 5]
-print(f"actual: of {len(weeks)} five-day blocks, {(weeks['sum'] < 5).mean():.4f} had at least one down day")
 
-# --- 3. addition rule: a down day or a big day (move over 2%) ------------------------------
-down, big = ~up, r.abs() > 0.02
-print(f"P(down) = {down.sum()}/{n} = {down.mean():.4f}; P(big) = {big.sum()}/{n} = {big.mean():.4f}; "
-      f"P(down and big) = {(down & big).sum()}/{n} = {(down & big).mean():.4f}")
-print(f"P(down or big) = {down.mean():.4f} + {big.mean():.4f} - {(down & big).mean():.4f} = "
-      f"{down.mean() + big.mean() - (down & big).mean():.4f}  (count {(down | big).sum()})")
+def counts(r):
+    """How many days are down, big, both, either, up, unchanged; and all days."""
+    down, big = r < 0, r.abs() > BIG
+    return pd.Series({"days": len(r), "down": down.sum(), "big": big.sum(), "both": (down & big).sum(),
+                      "either": (down | big).sum(), "up": (r > 0).sum(), "unchanged": (r == 0).sum()})
 
-# --- 4. conditional probability: a signal and the next day ---------------------------------
-# signal at yesterday's close: price above its 20-day average
-sig = (px > px.rolling(20).mean()).shift(1)
-mask = sig.notna() & px.rolling(20).mean().shift(1).notna()
-sig, rr = sig[mask].astype(bool), up.reindex(sig[mask].index)
-a, b = (sig & rr).sum(), (sig & ~rr).sum()
-c, d = (~sig & rr).sum(), (~sig & ~rr).sum()
-N = a + b + c + d
-print(f"\n2x2 over {N} days:  signal&up {a}, signal&down {b}, nosignal&up {c}, nosignal&down {d}")
-print(f"P(up | signal) = {a}/{a + b} = {a / (a + b):.4f};  P(up | no signal) = {c}/{c + d} = {c / (c + d):.4f}")
-print(f"P(signal | up) = {a}/{a + c} = {a / (a + c):.4f}  (not the same question)")
-print(f"P(signal) = {(a + b) / N:.4f}; P(up and signal) = {a / N:.4f} = P(signal)*P(up|signal) = {(a + b) / N * a / (a + b):.4f}")
 
-# independence check: does yesterday's direction change today's odds?
-prev = up.shift(1).iloc[1:].astype(bool)
-cur = up.iloc[1:]
-print(f"P(up | yesterday up) = {cur[prev].mean():.4f}; P(up | yesterday down) = {cur[~prev].mean():.4f}; P(up) = {p_up:.4f}")
-bigdown = r < -0.02
-pb, cb = bigdown.shift(1).iloc[1:].astype(bool), bigdown.iloc[1:]
-print(f"P(drop over 2%) = {bigdown.mean():.4f}; P(drop over 2% | yesterday was one) = {cb[pb].mean():.4f} "
-      f"({cb[pb].sum()} of {pb.sum()})")
+def rules(label, c):
+    """The five rules from the counts, with the checks the post shows."""
+    n = c.days
+    pd_, pb, both = c.down / n, c.big / n, c.both / n
+    p(f"{label}: days / down / big / down and big / down or big", f"{n} / {c.down} / {c.big} / {c.both} / {c.either}")
+    p(f"{label}: P(down) / P(big) / P(down and big)", f"{pd_:.3f} / {pb:.3f} / {both:.3f}")
+    p(f"{label}: not: P(not down) = 1 - P(down)", f"{1 - round(pd_, 3):.3f} ({n - c.down} days: {c.up} up, {c.unchanged} unchanged)")
+    p(f"{label}: or: P(down) + P(big), without the overlap", f"{round(pd_, 3) + round(pb, 3):.3f}")
+    p(f"{label}: or: P(down) + P(big) - P(down and big)", f"{round(pd_, 3) + round(pb, 3) - round(both, 3):.3f} (counted {c.either / n:.3f})")
+    p(f"{label}: or, cannot happen together: P(down) + P(up)", f"{round(pd_, 3) + round(c.up / n, 3):.3f} (P(up) {c.up / n:.3f}, counted {(c.down + c.up) / n:.3f})")
+    p(f"{label}: given: P(down | big) = both / big", f"{c.both}/{c.big} = {c.both / c.big:.3f}")
+    p(f"{label}: given: P(big | down) = both / down", f"{c.both}/{c.down} = {c.both / c.down:.3f}")
+    p(f"{label}: and: P(big) x P(down | big)", f"{round(pb, 3)} x {c.both / c.big:.3f} = {round(pb, 3) * round(c.both / c.big, 3):.3f}")
+    p(f"{label}: independent? P(down) x P(big) against the count", f"{round(pd_, 3) * round(pb, 3):.3f} against {both:.3f}")
+    p(f"{label}: Bayes: P(down | big) x P(big) / P(down)", f"({c.both}/{c.big} x {c.big}/{n}) / ({c.down}/{n}) = {c.both}/{c.down} = {(c.both / c.big) * pb / pd_:.3f}")
+    # the sums the post shows, redone from the digits shown
+    assert c.down + c.big - c.both == c.either and c.down + c.up + c.unchanged == n
+    assert round(round(pd_, 3) + round(pb, 3) - round(both, 3), 3) == round(c.either / n, 3)
+    assert round(1 - round(pd_, 3), 3) == round((n - c.down) / n, 3)
+    assert round(round(pb, 3) * round(c.both / c.big, 3), 3) == round(both, 3)
+    assert abs((c.both / c.big) * pb / pd_ - c.both / c.down) < 1e-12
 
-# --- 5. Bayes: a backtest that looks good -------------------------------------------------
-prior, hit_rate, false_alarm = 0.01, 0.80, 0.05      # assumptions, stated in the post
-p_pass = hit_rate * prior + false_alarm * (1 - prior)
-posterior = hit_rate * prior / p_pass
-print(f"\nP(good backtest) = {hit_rate}*{prior} + {false_alarm}*{1 - prior:.2f} = {p_pass:.4f}")
-print(f"P(real edge | good backtest) = {hit_rate * prior:.4f} / {p_pass:.4f} = {posterior:.4f}")
-ideas = 10_000
-real = round(ideas * prior); lucky = ideas - real
-true_pass, false_pass = round(real * hit_rate), round(lucky * false_alarm)
-print(f"out of {ideas:,} ideas: {real} real -> {true_pass} pass; {lucky:,} no edge -> {false_pass} pass; "
-      f"real share = {true_pass}/{true_pass + false_pass} = {true_pass / (true_pass + false_pass):.2%}")
 
-# simulation check
-rng = np.random.default_rng(0)
-has_edge = rng.random(5_000_000) < prior
-passed = np.where(has_edge, rng.random(5_000_000) < hit_rate, rng.random(5_000_000) < false_alarm)
-print(f"simulated: {has_edge[passed].mean():.4f}")
+# Prices to the cent, as the post's table shows them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2)["COST"]
+year = (px / px.shift(1) - 1).dropna() * 100     # daily returns in percent
+ten = year.tail(10)                               # the post's table: the last ten days
+day = lambda d: f"{d.day} {d:%b}"
 
-# --- chart: the passes, real and lucky ----------------------------------------------------
+# ------------------------------------------------------------ the ten days ----
+print("== ten days: close in dollars, return in percent ==")
+start = px.index[-11]
+p(f"{day(start)}: close (the day before the ten)", f"{px[start]:.2f}")
+for d in ten.index:
+    p(f"{day(d)}: close / return / direction / size",
+      f"{px[d]:.2f} / {ten[d]:+.2f} / {'down' if ten[d] < 0 else 'up'} / {'big' if abs(ten[d]) > BIG else 'not big'}")
+both_day = ten[(ten < 0) & (ten.abs() > BIG)].index
+neither_day = ten[(ten >= 0) & (ten.abs() <= BIG)].index
+assert len(both_day) == 1 and len(neither_day) == 1
+d, before = both_day[0], ten.index[ten.index.get_loc(both_day[0]) - 1]
+p(f"{day(d)}: close the day before / that day / return", f"{px[before]:.2f} / {px[d]:.2f} / {round(px[d] / px[before] - 1, 4) * 100:+.2f}%")
+p("the one day that is neither down nor big", f"{day(neither_day[0])} ({ten[neither_day[0]]:+.2f}%)")
+p("the big days of the ten", ", ".join(f"{day(d)} ({ten[d]:+.2f}%)" for d in ten[ten.abs() > BIG].index))
+p("the days of the ten that are not down", ", ".join(f"{day(d)} ({ten[d]:+.2f}%)" for d in ten[ten >= 0].index))
+rules("ten days", counts(ten))
+
+# ---------------------------------------------------------------- the year ----
+print("\n== the year ==")
+c = counts(year)
+p("first / last day of returns / number of days", f"{year.index[0]:%d %B %Y} / {year.index[-1]:%d %B %Y} / {len(year)}")
+p("the day with the same close as the day before", ", ".join(f"{d:%d %B %Y} ({px[d]:.2f})" for d in year[year == 0].index))
+rules("year", c)
+p("year: big days: down / not down", f"{c.both} / {c.big - c.both}")
+p("year: days that are not big: down / not down", f"{c.down - c.both} / {c.days - c.big - (c.down - c.both)}")
+p("year: Bayes with four decimals", f"{c.both / c.big:.4f} x {c.big / c.days:.4f} / {c.down / c.days:.4f} = "
+  f"{round(c.both / c.big, 4) * round(c.big / c.days, 4) / round(c.down / c.days, 4):.4f} (counted {c.both / c.down:.4f})")
+
+ratio = round(c.both / c.big, 3) / round(c.down / c.days, 3)
+p("year: P(down | big) / P(down), the ratio Bayes' rule applies", f"{c.both / c.big:.3f} / {c.down / c.days:.3f} = {ratio:.2f}")
+assert round(ratio, 2) == round((c.both / c.big) / (c.down / c.days), 2)
+
+# Down days in every run of ten days in the year.
+runs = (year < 0).rolling(10).sum().dropna().astype(int)
+tally = runs.value_counts().sort_index()
+p("runs of ten days in the year", len(runs))
+p("down days in a run: fewest / most", f"{runs.min()} / {runs.max()}")
+for k, v in tally.items():
+    p(f"runs with {k} down days", v)
+p("share of down days in a run: lowest / highest", f"{runs.min() / 10:.1f} / {runs.max() / 10:.1f}")
+p("the year's share of down days, for ten days", f"{10 * c.down / c.days:.1f} down days")
+assert runs.iloc[-1] == counts(ten).down and tally.sum() == len(runs)   # the last run is the post's table
+
+# ------------------------------------------------------------------- chart ----
 cs.apply()
-fig, ax = plt.subplots(figsize=(7, 2.6))
-ax.barh(["ideas that pass\nthe backtest"], [true_pass], color=cs.MAROON, label=f"real edge: {true_pass}")
-ax.barh(["ideas that pass\nthe backtest"], [false_pass], left=[true_pass], color=cs.GREY, label=f"luck or overfitting: {false_pass}")
-ax.set_xlabel(f"Number of ideas, out of {ideas:,} tested")
-ax.legend(fontsize=9, loc="lower right")
-ax.set_title(f"{true_pass + false_pass} backtests look good; {true_pass / (true_pass + false_pass):.0%} are real", fontsize=11)
-cs.save(fig, OUT / "backtests.svg")
+fig, ax = plt.subplots(figsize=(8, 4.6))
+ax.bar(tally.index, tally.values, color=cs.GREY, width=0.7, label="runs of ten days in the year")
+ax.bar([runs.iloc[-1]], [tally[runs.iloc[-1]]], color=cs.MAROON, width=0.7, label="runs with as many down days as Table 1")
+mean_down = 10 * c.down / c.days
+# "_" label: a vertical line has no y to show in a hover card, so the note names it instead
+ax.axvline(mean_down, color=cs.BLUE, lw=1.5, ls="--", label="_the year's share")
+cs.note(ax, f"the year's share, {c.down / c.days:.3f}:\n{mean_down:.1f} down days in ten", (mean_down, tally.max() + 8), (70, 0), dot=False)
+cs.note(ax, f"{tally[runs.iloc[-1]]} runs had {runs.iloc[-1]} down\ndays; Table 1 is\none of them", (runs.iloc[-1], tally[runs.iloc[-1]]), (18, 52), dot=False)
+for k, v in tally.items():
+    ax.text(k, v + 1, str(v), ha="center", va="bottom", fontsize=9)
+ax.set_xticks(range(0, 11))
+ax.set_xlim(-0.6, 10.6)
+ax.set_ylim(0, tally.max() + 14)
+ax.set_xlabel("Down days in a run of ten trading days")
+ax.set_ylabel(f"Number of runs (of {len(runs)})")
+cs.title(ax, "Costco: down days in every run of ten trading days in the year")
+ax.legend()
+cs.save(fig, OUT / "runs-of-ten.svg")
