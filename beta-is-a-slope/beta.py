@@ -4,28 +4,27 @@
 # ///
 """Numbers and charts for the post "Beta and alpha: how much of the market you carry, and what is left".
 
-Part 1 uses five made-up days for three well-known names, so every number can be redone by hand.
-Part 2 regresses each ticker's daily return on SPY's: beta, alpha, CAPM's required return, a
-one-year rolling beta, and a long NVDA position hedged by dollars or by beta.
-Blog data: SPY, NVDA, GS, XOM, GLD, 2020-2025.  Run:  uv run examples/beta-is-a-slope/beta.py
+One company: Tesla (TSLA) against the market, measured by SPY, a fund that tracks the S&P 500.
+Prices: one year of adjusted closes to 7 December 2026, downloaded once from Yahoo Finance by
+examples/fetch_recent.py and kept in prices.csv next to this file, so the numbers never move.
+Run:  uv run examples/beta-is-a-slope/beta.py
 """
 import sys
 from pathlib import Path
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("beta-is-a-slope")
-RF = 0.02
 
 
 def p(label, value):
-    print(f"{label:<64} {value}")
+    print(f"{label:<66} {value}")
 
 
 def line(y, x):
@@ -35,160 +34,84 @@ def line(y, x):
     return beta, alpha, y - (alpha + beta * x)
 
 
-# ------------------------------------------------- part 1: made-up numbers ----
-print("== made-up: five days, returns in percent ==")
-toy = pd.DataFrame({
-    "market": [2.0, -1.0, 1.0, -2.0, 0.0],
-    "TSLA": [4.6, -2.9, 1.1, -3.4, 1.1],
-    "KO": [1.2, -0.1, 0.9, -0.8, -1.2],
-    "PFE": [3.4, -4.2, -3.8, 2.6, 2.0],
-}, index=[1, 2, 3, 4, 5])
-tm = toy["market"]
-toy_rows = {}
-for t in ["TSLA", "KO", "PFE"]:
-    beta, alpha, left = line(toy[t], tm)
-    rho, ratio = toy[t].corr(tm), toy[t].std() / tm.std()
-    toy_rows[t] = (beta, alpha)
-    p(f"{t}: beta / alpha", f"{beta:.2f} / {alpha:.2f}")
-    p(f"{t}: correlation x volatility ratio = beta", f"{rho:.3f} x {ratio:.3f} = {rho * ratio:.2f}")
-    p(f"{t}: volatility / R squared (= correlation squared)", f"{toy[t].std():.2f} / {1 - left.var() / toy[t].var():.2f} ({rho ** 2:.2f})")
-p("market: volatility", f"{tm.std():.2f}")
-beta, alpha, left = line(toy["TSLA"], tm)
-for d in toy.index:
-    p(f"TSLA day {d}: alpha + beta x market + leftover = return", f"{alpha:.1f} + {beta * tm[d]:+.1f} + {left[d]:+.1f} = {toy['TSLA'][d]:+.1f}")
-p("TSLA: the five leftovers add up to", f"{abs(left.sum()):.1f}")
-half = 0.5 * toy["TSLA"] + 0.5 * toy["KO"]
-p("half TSLA, half KO: beta of the mix / weighted average", f"{line(half, tm)[0]:.2f} / {0.5 * toy_rows['TSLA'][0] + 0.5 * toy_rows['KO'][0]:.2f}")
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True)
+year = ((px / px.shift(1) - 1).dropna() * 100).rename(columns={"SPY": "market", "TSLA": "tesla"})
+# The post's table: the last ten days, rounded to one decimal so a reader can redo every step.
+ten = year.tail(10).round(1) + 0.0   # + 0.0 turns -0.0 into 0.0
+day = lambda d: f"{d.day} {d:%b}"
+minus = lambda s: s.replace("-", "−")   # chart labels use the same minus sign as the axis ticks
 
-print("\n== made-up: required return and alpha, percent a year ==")
-toy_rf, toy_rm = 3.0, 8.0
-for t, actual in [("TSLA", 13.0), ("KO", 7.0), ("PFE", 9.0)]:
-    required = toy_rf + toy_rows[t][0] * (toy_rm - toy_rf)
-    p(f"{t}: required {toy_rf:.0f} + beta x {toy_rm - toy_rf:.0f} / actual / alpha", f"{required:.1f} / {actual:.1f} / {actual - required:+.1f}")
-p("alpha 1.5 with standard error 1.0: t", f"{1.5 / 1.0:.1f}")
-p("risk-free rate of 3% a year, per trading day (3 / 252)", f"{toy_rf / 252:.3f}%")
+# ------------------------------------------------------------ the ten days ----
+print("== ten days of returns, percent, rounded to one decimal ==")
+beta10, alpha10, left10 = line(ten.tesla, ten.market)
+for d in ten.index:
+    p(f"{day(d)}: market / Tesla | alpha + beta x market + leftover",
+      f"{ten.market[d]:+.1f} / {ten.tesla[d]:+.1f} | {alpha10:+.1f} {beta10 * ten.market[d]:+.1f} {left10[d]:+.1f}")
+p("ten days: beta / alpha (percent a day)", f"{beta10:.2f} / {alpha10:+.2f}")
+rho10, ratio10 = ten.tesla.corr(ten.market), ten.tesla.std() / ten.market.std()
+p("ten days: correlation x volatility ratio = beta", f"{rho10:.3f} x {ratio10:.3f} = {rho10 * ratio10:.2f}")
+p("ten days: beta if the correlation were 0.1, same volatility ratio", f"{0.1 * round(ratio10, 3):.2f}")
+p("ten days: the leftovers add up to", f"{abs(left10.sum()):.1f}")
+assert abs(left10.sum()) < 1e-9 and abs(rho10 * ratio10 - beta10) < 1e-9
 
-print("\n== made-up: $100 of TSLA hedged with the market fund ==")
-for short in [100, 200]:
-    pnl = toy["TSLA"] - short / 100 * tm                      # dollars a day on $100 of TSLA
-    p(f"short ${short}: beta-dollars left / dollars made on each of the five days", f"{100 * toy_rows['TSLA'][0] - short:+.0f} / {' '.join(f'{v:+.1f}' for v in pnl)}")
+# ---------------------------------------------------------------- the year ----
+print("\n== the year ==")
+beta, alpha, left = line(year.tesla, year.market)
+rho, ratio = year.tesla.corr(year.market), year.tesla.std() / year.market.std()
+p("first / last day of returns / number of days", f"{year.index[0]:%d %B %Y} / {year.index[-1]:%d %B %Y} / {len(year)}")
+p("year: beta / alpha (percent a day)", f"{beta:.2f} / {alpha:+.3f}")
+p("year: correlation x volatility ratio = beta", f"{rho:.3f} x {ratio:.3f} = {rho * ratio:.2f}")
+p("year: Tesla's average day = alpha + beta x market's average day",
+  f"{year.tesla.mean():+.3f} = {alpha:+.3f} + {beta:.2f} x {year.market.mean():+.4f} ({round(beta, 2) * round(year.market.mean(), 4):+.3f})")
+p("year: Tesla's average day minus the market's", f"{year.tesla.mean() - year.market.mean():+.3f}")
+total = (px.iloc[-1] / px.iloc[0] - 1) * 100
+p("year: price change, Tesla / market", f"{total.TSLA:+.1f}% / {total.SPY:+.1f}%")
+assert abs(year.tesla.mean() - (alpha + beta * year.market.mean())) < 1e-9
 
-# ------------------------------------------------------- part 2: real data ----
-px = md.prices()
-r = md.daily_returns(px)
-m = r["SPY"]
-p("first / last day of returns", f"{r.index[0]:%d %B %Y} / {r.index[-1]:%d %B %Y}")
+# Beta on every run of ten days in the year, from unrounded returns.
+slide = (year.tesla.rolling(10).cov(year.market) / year.market.rolling(10).var()).dropna()
+p("ten-day beta through the year: number of windows", len(slide))
+p("ten-day beta: lowest (window ends)", f"{slide.min():.2f} ({day(slide.idxmin())})")
+p("ten-day beta: highest (window ends)", f"{slide.max():.2f} ({day(slide.idxmax())})")
+p("ten-day beta: last window, unrounded returns / rounded returns", f"{slide.iloc[-1]:.2f} / {beta10:.2f}")
+p("ten-day windows with a beta below 1 / above 3", f"{(slide < 1).sum()} / {(slide > 3).sum()}")
 
-print("\n== beta and alpha, daily regression on SPY, 2020-2025 ==")
-rows = {}
-for t in ["NVDA", "GS", "XOM", "GLD"]:
-    y = r[t]
-    beta, alpha_d, resid = line(y, m)
-    rho = y.corr(m)
-    r2 = 1 - resid.var() / y.var()
-    sxx = ((m - m.mean()) ** 2).sum()
-    s2 = resid.var(ddof=2)
-    se = np.sqrt(s2 / sxx)                                          # standard error of the slope
-    se_alpha = np.sqrt(s2 * (1 / len(m) + m.mean() ** 2 / sxx))     # and of the intercept
-    rows[t] = dict(beta=beta, alpha=alpha_d * 252, rho=rho, r2=r2, sig=y.std() * np.sqrt(252), se=se)
-    p(f"{t}: beta / rho x sigma_i/sigma_m", f"{beta:.2f} / {rho:.3f} x {y.std() / m.std():.3f} = {rho * y.std() / m.std():.2f}")
-    p(f"{t}: alpha (daily x 252) / R^2 / beta standard error", f"{alpha_d * 252:+.1%} / {r2:.2f} / {se:.3f}")
-    p(f"{t}: alpha standard error (x 252) / t", f"{se_alpha * 252:.1%} / {alpha_d / se_alpha:.2f}")
-p("SPY sigma (annual)", f"{m.std() * np.sqrt(252):.1%}")
-p("trading days", f"{len(m)}")
+# ----------------------------------------------------------------- hedging ----
+print("\n== $100 of Tesla hedged with a short position in the market fund ==")
+b = round(beta, 2)
+for short in [100, 100 * b]:
+    p(f"short ${short:.0f}: beta-dollars long / short / left", f"{100 * b:.0f} / {short:.0f} / {100 * b - short:+.0f}")
+p("short sized on the ten-day beta / more than the year's beta asks for", f"${100 * round(beta10, 2):.0f} / ${100 * round(beta10, 2) - 100 * b:.0f}")
+for d in [ten.index[3], ten.index[-1]]:
+    tesla, fund = ten.tesla[d], -b * ten.market[d]          # dollars on $100 of Tesla and on the short
+    p(f"{day(d)}: Tesla / short of ${100 * b:.0f} / the pair, in dollars", f"{tesla:+.2f} / {fund:+.2f} / {tesla + fund:+.2f}")
 
-print("\n== CAPM: required return vs what happened ==")
-rm = (1 + m).prod() ** (252 / len(m)) - 1
-p("market (SPY) compound annual return", f"{rm:.2%}")
-p("market return above the risk-free rate, percentage points", f"{100 * (rm - RF):.2f}")
-for t, d in rows.items():
-    actual = (1 + r[t]).prod() ** (252 / len(r)) - 1
-    required = RF + d["beta"] * (rm - RF)
-    p(f"{t}: beta (3 decimals) / required Rf + beta(Rm - Rf) / actual / Jensen's alpha", f"{d['beta']:.3f} / {required:.1%} / {actual:.1%} / {actual - required:+.1%}")
-
-print("\n== rolling one-year beta ==")
-roll = {t: r[t].rolling(252).cov(m) / m.rolling(252).var() for t in ["NVDA", "GS", "XOM", "GLD"]}
-for t, s in roll.items():
-    p(f"{t}: rolling 252-day beta, min / max", f"{s.min():.2f} / {s.max():.2f}")
-# a one-year window has fewer days than the full sample, so its beta is less precise
-y, n = r["NVDA"], 252
-ses = []
-for i in range(n, len(y) + 1):
-    yw, mw = y.iloc[i - n:i], m.iloc[i - n:i]
-    bw = yw.cov(mw) / mw.var()
-    res = yw - (yw.mean() - bw * mw.mean() + bw * mw)
-    ses.append(np.sqrt(res.var(ddof=2) / ((mw - mw.mean()) ** 2).sum()))
-p("NVDA: standard error of a 252-day beta, min / max", f"{min(ses):.2f} / {max(ses):.2f}")
-span = roll["NVDA"].max() - roll["NVDA"].min()
-p("NVDA: range of the rolling beta / range over the largest standard error", f"{span:.2f} / {span / max(ses):.1f}")
-
-print("\n== hedging a long NVDA book against SPY, 2024 ==")
-tr, te = r.loc[:"2023"], r.loc["2024"]
-b_a = tr["NVDA"].cov(tr["SPY"]) / tr["SPY"].var()
-p("NVDA beta estimated on 2020-2023", f"{b_a:.2f}")
-long_only = te["NVDA"]
-dollar = te["NVDA"] - te["SPY"]
-beta_n = te["NVDA"] - b_a * te["SPY"]
-for name, s in [("long NVDA only", long_only), ("dollar-neutral hedge: short $1 SPY per $1 NVDA", dollar), (f"hedge sized by beta: short ${b_a:.2f} SPY per $1 NVDA", beta_n)]:
-    p(f"2024 {name}: sum of daily P&L / daily sigma / beta to SPY", f"{s.sum():+.1%} / {s.std():.2%} / {s.cov(te['SPY']) / te['SPY'].var():+.2f}")
-p("2024 SPY: sum of daily returns / compound return", f"{te['SPY'].sum():+.1%} / {(1 + te['SPY']).prod() - 1:+.1%}")
-p("2024 cost of each hedge, points: dollar neutral / sized by beta", f"{100 * te['SPY'].sum():.1f} / {100 * b_a * te['SPY'].sum():.1f}")
-b_24 = te["NVDA"].cov(te["SPY"]) / te["SPY"].var()
-p("share of 2024's beta the old hedge cancelled", f"{b_a / b_24:.2f}")
-
-# ----------------------------------------------------------------- charts ----
+# ------------------------------------------------------------------ charts ----
 cs.apply()
-
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "Five made-up days: each stock's return against the market's")
-xs = np.linspace(-2.3, 2.3, 20)
-for t, col in zip(["TSLA", "KO", "PFE"], [cs.MAROON, cs.BLUE, cs.AMBER]):
-    b, a = toy_rows[t]
-    ax.scatter(tm, toy[t], s=34, color=col, label=f"{t}, one day")
-    ax.plot(xs, a + b * xs, color=col, label=f"{t} fitted line, slope {b:.1f}")
-ax.axhline(0, color=cs.GREY, lw=0.8)
-ax.axvline(0, color=cs.GREY, lw=0.8)
-ax.set_xlabel("Market's return that day (%)")
-ax.set_ylabel("Stock's return that day (%)")
+fig, ax = plt.subplots(figsize=(8, 5))
+xs = np.array([ten.market.min() - 0.4, ten.market.max() + 0.4])
+ax.scatter(ten.market, ten.tesla, color=cs.MAROON, s=44, zorder=3, label="one day")
+ax.plot(xs, alpha10 + beta10 * xs, color=cs.MAROON, lw=2, label=f"fitted line, slope {beta10:.2f}")
+ax.plot(xs, xs, color=cs.GREY, lw=1.5, ls="--", label="slope 1: a stock that moves as the market does")
+first, last = ten.index[0], ten.index[-1]
+cs.note(ax, minus(f"{day(first)}: market {ten.market[first]:+.1f}%, Tesla {ten.tesla[first]:+.1f}%"), (ten.market[first], ten.tesla[first]), (-150, -6))
+cs.note(ax, minus(f"{day(last)}: market {ten.market[last]:+.1f}%, Tesla {ten.tesla[last]:+.1f}%"), (ten.market[last], ten.tesla[last]), (18, 14))
+ax.set_ylim(bottom=-13)
+ax.set_xlabel("The market's return that day (%)")
+ax.set_ylabel("Tesla's return that day (%)")
+cs.title(ax, f"Ten days to {day(last)} 2026: Tesla's return against the market's")
 ax.legend()
-cs.save(fig, OUT / "five-days.svg")
+cs.save(fig, OUT / "ten-days.svg")
 
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "NVDA's daily return against SPY's, 2020 to 2025")
-ax.scatter(100 * m, 100 * r["NVDA"], s=6, color=cs.GREY, alpha=0.5, rasterized=True, label="one trading day")
-xs = np.linspace(m.min(), m.max(), 50)
-d = rows["NVDA"]
-ax.plot(100 * xs, 100 * (d["alpha"] / 252 + d["beta"] * xs), color=cs.MAROON, label=f"fitted line, slope {d['beta']:.2f}")
-ax.plot(100 * xs, 100 * xs, color=cs.BLUE, lw=1, ls="--", label="slope 1: a stock that moves exactly as the market does")
-ax.set_xlabel("SPY daily return (%)")
-ax.set_ylabel("NVDA daily return (%)")
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.plot(slide.index, slide, color=cs.MAROON, lw=2, label="beta measured on the ten days ending that day")
+ax.axhline(beta, color=cs.BLUE, lw=1.5, ls="--", label=f"beta measured on the whole year, {beta:.2f}")
+cs.note(ax, f"highest, {slide.max():.2f}", (slide.idxmax(), slide.max()), (12, -2))
+cs.note(ax, minus(f"lowest, {slide.min():.2f}"), (slide.idxmin(), slide.min()), (14, 10))
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+ax.set_xlabel("Last day of the run of ten days")
+ax.set_ylabel("Tesla's beta against the market")
+cs.title(ax, "Tesla's beta on ten days at a time, through the year")
 ax.legend()
-cs.save(fig, OUT / "cloud.svg")
-
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "Beta measured on a one-year window that slides forward")
-for t, col in zip(["NVDA", "GS", "XOM", "GLD"], [cs.MAROON, cs.BLUE, cs.AMBER, cs.GREEN]):
-    ax.plot(roll[t].index, roll[t], color=col, label=f"{t}")
-s = roll["NVDA"]
-cs.note(ax, f"NVDA {s.max():.2f}", (s.idxmax(), s.max()), (20, -6))
-cs.note(ax, f"NVDA {s.min():.2f}", (s.idxmin(), s.min()), (14, 44))
-s = roll["GLD"]
-cs.note(ax, f"GLD {s.min():.2f}".replace("-", "−"), (s.idxmin(), s.min()), (20, -14))
-ax.set_ylim(-0.6, None)
-ax.axhline(1, color=cs.GREY, lw=1, ls="--", label="beta 1: the market itself")
-ax.set_xlabel("Date (end of the one-year window)")
-ax.set_ylabel("Beta to SPY")
-ax.legend()
-cs.save(fig, OUT / "rolling.svg")
-
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "2024: long NVDA with no hedge, a dollar-neutral hedge and a hedge sized by beta")
-for name, s, col in [("long NVDA, no hedge", long_only, cs.GREY), ("short 1 dollar of SPY per dollar of NVDA", dollar, cs.BLUE),
-                     (f"short {b_a:.2f} dollars of SPY per dollar of NVDA", beta_n, cs.MAROON)]:
-    ax.plot(s.index, 100 * s.cumsum(), color=col, label=name)
-    cs.note(ax, f"{s.sum():+.1%}", (s.index[-1], 100 * s.sum()), (10, 0))
-ax.axhline(0, color=cs.GREY, lw=0.8)
-ax.set_xlabel("Date")
-ax.set_ylabel("Profit so far (% of the NVDA position)")
-ax.legend()
-cs.save(fig, OUT / "hedge.svg")
+cs.save(fig, OUT / "ten-day-beta.svg")
