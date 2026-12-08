@@ -2,298 +2,175 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pandas", "matplotlib"]
 # ///
-"""Numbers and charts for the post "Portfolio construction: the frontier meets the real constraints".
+"""Numbers and the chart for the post "Portfolio construction: the frontier meets the real constraints".
 
-Arithmetic only, no optimiser and no search over weights.
-Part 1 uses made-up forecasts and volatilities for four well-known names, so every number can be
-redone by hand: three sizing rules, active weights against a made-up index, the volatility of a
-mix, a position limit, turnover, and what a changed forecast does to each rule.
-Part 2 builds three named portfolios of the blog's five tickers once a year (equal weight, last
-year's best performer, and the same with a 40% position limit) and measures each one.
-Blog data: SPY, NVDA, GS, XOM, GLD, 2020-2025.
+Three companies: Apple (AAPL), Nvidia (NVDA) and Netflix (NFLX).
+Prices: one year of closes, adjusted for share splits and dividends, to 4 November 2026, the last
+trading day before the post's date, downloaded once from Yahoo Finance by examples/fetch_recent.py
+and kept in prices.csv next to this file, so the numbers never move.
+Arithmetic on named weights only: no optimiser and no search over weights.
 Run:  uv run examples/portfolio-construction-real-constraints/construction.py
 """
 import sys
 from pathlib import Path
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("portfolio-construction-real-constraints")
-COST = 0.001                                                   # cost rate: 0.1% of the dollars traded
+LIMIT = 0.40      # position limit: no position larger than 40% of the portfolio (chosen)
+COST = 0.0005     # cost rate: 0.05% of the dollars traded (assumed)
+NAMES = {"AAPL": "Apple", "NVDA": "Nvidia", "NFLX": "Netflix"}
 
 
 def p(label, value):
-    print(f"{label:<70} {value}")
+    print(f"{label:<72} {value}")
 
 
-def pct(w, d=2):
-    return "  ".join(f"{t} {100 * x:.{d}f}%" for t, x in w.items())
+def pct(w, d=1):
+    return "  ".join(f"{n} {100 * x:+.{d}f}%" for n, x in w.items())
 
 
-def cap(w, limit):
-    """Cut every weight above the limit down to the limit; pass the excess, in equal parts, to the
-    weights still below the limit; repeat while any weight is above the limit."""
-    w = w.astype(float).copy()
-    assert limit * len(w) >= w.sum() - 1e-12, "the limit is too low for this many positions"
-    while (w > limit + 1e-12).any():
-        over = w > limit
-        excess = (w[over] - limit).sum()
-        w[over] = limit
-        under = w < limit - 1e-12
-        w[under] += excess / under.sum()
+def position_limit(w, top):
+    """No position larger than `top`: cut each larger one to the limit, then scale the positions
+    still below it up, in proportion, to use the money that was freed. Repeat if one of them goes
+    above the limit. With too few positions some money stays not invested."""
+    w = w.copy()
+    while (w.abs() > top + 1e-12).any():        # 1e-12: decimal fractions are not exact
+        over = w.abs() > top
+        w[over] = top * np.sign(w[over])
+        free = (w.abs() < top) & (w != 0)
+        if free.any():
+            w[free] *= (1 - w[~free].abs().sum()) / w[free].abs().sum()
     return w
 
 
-def turnover(target, current):
-    """Dollars traded divided by the value of the portfolio: the sum of the weight changes."""
-    return (target - current).abs().sum()
+def no_short(w):
+    """No negative weight: each one becomes zero, and the others are scaled up to add up to 100%."""
+    w = w.clip(lower=0)
+    return w / w.sum()
 
 
-def risk_share(w, cov):
-    """Each position's part of the portfolio's variance; the parts add up to 1."""
-    return w * (cov @ w) / (w @ cov @ w)
+# Prices to the cent, as the post's table shows them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2).rename(columns=NAMES)
+day = lambda d: f"{d.day} {d:%b}"
+minus = lambda s: s.replace("-", "−")   # chart labels use the same minus sign as the axis ticks
+ten = px.tail(11)                       # the day before, then the last ten days
 
+# ------------------------------------------------------------ the ten days ----
+print("== Table 1: closes in dollars, the day before the ten days and their last day ==")
+for d in ten.index[[0, -1]]:            # the post's table: only these two closes feed its numbers
+    p(day(d), "  ".join(f"{n} {ten[n][d]:.2f}" for n in ten.columns))
+forecast = ((ten.iloc[-1] / ten.iloc[0] - 1) * 100).round(2)   # the rule's input, in percent
+p("return over the ten days = the forecast (%)", "  ".join(f"{n} {x:+.2f}" for n, x in forecast.items()))
 
-# ------------------------------------------------- part 1: made-up numbers ----
-NAMES = ["TSLA", "JPM", "WMT", "CVX"]
-forecast = pd.Series([0.08, 0.06, 0.04, 0.02], index=NAMES)     # forecast return for next year, made up
-vol = pd.Series([0.60, 0.30, 0.15, 0.20], index=NAMES)          # volatility a year, made up
+# ------------------------------------------------------------ sizing rules ----
+print("\n== sizing rules on the three forecasts ==")
+w_equal = np.sign(forecast) / len(forecast)
+w_rule = forecast / forecast.abs().sum()
+p("sum of the sizes of the forecasts", f"{forecast.abs().sum():.2f}")
+p("equal weight, in the forecast's direction", pct(w_equal))
+p("weight by forecast", pct(w_rule))
+assert abs(w_rule.abs().sum() - 1) < 1e-12 and abs(w_equal.abs().sum() - 1) < 1e-12
 
-print("== made-up: weights are shares of the portfolio's dollars ==")
-dollars = pd.Series([40_000, 30_000, 20_000, 10_000], index=NAMES)
-w0 = dollars / dollars.sum()
-year = pd.Series([0.20, 0.10, 0.05, -0.10], index=NAMES)        # one made-up year of returns
-p("dollars", "  ".join(f"{t} ${v:,.0f}" for t, v in dollars.items()))
-p("weights", pct(w0, 0))
-p("weight x return, in percentage points", "  ".join(f"{t} {100 * x:+.1f}" for t, x in (w0 * year).items()))
-p("portfolio return = sum of weight x return", f"{w0 @ year:+.1%}")
-after = dollars * (1 + year)
-drift = after / after.sum()
-p("dollars after the year / total", "  ".join(f"{t} ${v:,.0f}" for t, v in after.items()) + f" / ${after.sum():,.0f}")
-p("weights after the year (no trade)", pct(drift))
-
-print("\n== made-up: three sizing rules on the same forecasts ==")
-p("forecasts", pct(forecast, 0))
-p("volatilities", pct(vol, 0))
-w_equal = pd.Series(1 / len(NAMES), index=NAMES)
-w_fore = forecast / forecast.sum()
-w_risk = (1 / vol) / (1 / vol).sum()
-for name, w in [("equal weight", w_equal), ("weight by forecast", w_fore), ("weight by risk (1 / volatility)", w_risk)]:
-    p(name, pct(w, 0))
-p("sum of the forecasts", f"{forecast.sum():.0%}")
-p("1 / volatility for each stock, and the sum", "  ".join(f"{t} {x:.3f}" for t, x in (1 / vol).items()) + f"  sum {(1 / vol).sum():.3f}")
-p("weight by risk: weight x volatility for each stock", pct(w_risk * vol, 1))
-p("forecast return of each portfolio (sum of weight x forecast)", "  ".join(f"{n} {w @ forecast:.2%}" for n, w in [("equal", w_equal), ("by forecast", w_fore), ("by risk", w_risk)]))
-
-print("\n== made-up: against a benchmark ==")
-index = pd.Series([0.20, 0.30, 0.30, 0.20], index=NAMES)        # the made-up index
-active_w = w_fore - index
-p("index weights", pct(index, 0))
-p("active weights of the by-forecast portfolio", "  ".join(f"{t} {100 * x:+.0f}" for t, x in active_w.items()))
-p("sum of the active weights", f"{abs(active_w.sum()):.0f}")
-p("active share = half the sum of the absolute active weights", f"{0.5 * active_w.abs().sum():.0%}")
-five = pd.DataFrame({"portfolio": [12.0, -4.0, 9.0, 15.0, 3.0], "benchmark": [10.0, -5.0, 10.0, 11.0, 4.0]}, index=[1, 2, 3, 4, 5])
-five["active"] = five["portfolio"] - five["benchmark"]
-print(five.to_string())
-ar5, te5 = five["active"].mean(), five["active"].std()
-p("average active return (% a year)", f"{ar5:.1f}")
-p("sum of squared distances from that average / divided by 4", f"{((five['active'] - ar5) ** 2).sum():.1f} / {five['active'].var():.2f}")
-p("tracking error = standard deviation of the active returns", f"{te5:.4f}")
-p("information ratio = average active return / tracking error", f"{ar5 / te5:.4f}")
-p("volatility of the portfolio / of the benchmark / difference", f"{five['portfolio'].std():.3f} / {five['benchmark'].std():.3f} / {five['portfolio'].std() - five['benchmark'].std():.3f}")
-
-print("\n== made-up: volatility of an equal-weight portfolio, every stock at 30% ==")
-SIG = 0.30
-
-
-def mix_vol(n, rho):
-    """Equal weights, n stocks, each with volatility SIG, every pair with correlation rho."""
-    return SIG * np.sqrt((1 + rho * (n - 1)) / n)
-
-
-for rho in [0.0, 0.5, 1.0]:
-    p(f"correlation {rho}: 1, 4, 20, 40 stocks", "  ".join(f"{mix_vol(n, rho):.2%}" for n in [1, 4, 20, 40]))
-p("correlation 0.5, 4 stocks: (1 + 0.5 x 3) / 4, its square root", f"{(1 + 0.5 * 3) / 4:.4f}, {np.sqrt((1 + 0.5 * 3) / 4):.4f}")
-p("floor with very many stocks at correlation 0.5: 30% x sqrt(0.5)", f"{SIG * np.sqrt(0.5):.2%}")
-
-print("\n== made-up: where the risk of two positions comes from (correlation 0.2) ==")
-pair = ["TSLA", "WMT"]
-c = 0.2 * vol["TSLA"] * vol["WMT"]
-cov2 = pd.DataFrame([[vol["TSLA"] ** 2, c], [c, vol["WMT"] ** 2]], index=pair, columns=pair)
-for label, w in [("half and half", pd.Series([0.5, 0.5], index=pair)), ("weight by risk", (1 / vol[pair]) / (1 / vol[pair]).sum())]:
-    var = w @ cov2 @ w
-    own = w ** 2 * np.diag(cov2)
-    shared = 2 * w.iloc[0] * w.iloc[1] * c
-    p(f"{label}: weights", pct(w, 0))
-    p("  own variance terms / shared covariance term, half of it / variance", f"{own['TSLA']:.6f} + {own['WMT']:.6f} / {shared:.6f}, {shared / 2:.6f} / {var:.6f}")
-    p("  volatility of the mix", f"{np.sqrt(var):.2%}")
-    p("  share of the variance", pct(risk_share(w, cov2), 1))
-
-print("\n== made-up: limits ==")
-LIMIT = 0.30
-w_cap = cap(w_fore, LIMIT)
-p("weight by forecast", pct(w_fore, 0))
-p(f"with a position limit of {LIMIT:.0%}", pct(w_cap, 0))
-p("excess cut from TSLA / stocks below the limit that share it", f"{w_fore['TSLA'] - LIMIT:.0%} / {(w_fore < LIMIT).sum()}")
-p("forecast return before / after the limit", f"{w_fore @ forecast:.2%} / {w_cap @ forecast:.2%}")
-p("TSLA falls 50%: points lost by the portfolio before / after", f"{0.5 * w_fore['TSLA']:.0%} / {0.5 * w_cap['TSLA']:.0%}")
-p("limit of 20% on four stocks: 4 x 20%", f"{4 * 0.20:.0%}")
-own_money, borrowed = 100_000, 50_000
-p("leverage: $100,000 own + $50,000 borrowed, stocks fall 10%: loss / of own money", f"${0.10 * (own_money + borrowed):,.0f} / {0.10 * (own_money + borrowed) / own_money:.0%}")
-p("sum of the weights with that loan", f"{(own_money + borrowed) / own_money:.0%}")
-fund, adv = 10_000_000, 20_000_000
-p("liquidity: 30% of a $10,000,000 portfolio", f"${LIMIT * fund:,.0f}")
-p("1% of a day's $20,000,000 volume / orders needed", f"${0.01 * adv:,.0f} / {LIMIT * fund / (0.01 * adv):.0f}")
-
-print("\n== made-up: turnover ==")
-value = after.sum()
-back = (w_fore - drift) * value
-p("trades back to 40/30/20/10 after the year", "  ".join(f"{t} {v:+,.0f}" for t, v in back.items()))
-p("dollars traded / turnover / cost at 0.1%", f"${back.abs().sum():,.0f} / {turnover(w_fore, drift):.2%} / ${COST * back.abs().sum():,.2f}")
-switch = (w_risk - drift) * value
-p("trades to switch to weight by risk", "  ".join(f"{t} {v:+,.0f}" for t, v in switch.items()))
-p("dollars traded / turnover / cost at 0.1%", f"${switch.abs().sum():,.0f} / {turnover(w_risk, drift):.2%} / ${COST * switch.abs().sum():,.2f}")
-
-print("\n== made-up: TSLA's forecast is 6% instead of 8% ==")
-f2 = forecast.copy()
-f2["TSLA"] = 0.06
-w_fore2 = f2 / f2.sum()
-w_cap2 = cap(w_fore2, LIMIT)
-for name, a, b in [("equal weight", w_equal, w_equal), ("weight by forecast", w_fore, w_fore2), ("weight by forecast, 30% limit", w_cap, w_cap2)]:
-    p(f"{name}: before", pct(a))
-    p(f"{name}: after / turnover", f"{pct(b)} / {turnover(b, a):.2%}")
-
-# ------------------------------------------------------- part 2: real data ----
-T = md.TICKERS
-px = md.prices()
-p("\nfirst / last day of prices", f"{px.index[0]:%d %B %Y} / {px.index[-1]:%d %B %Y}")
-
-print("\n== return of each ticker in each year (2020 from 2 January, 2025 to 31 October), percent ==")
-year_end = px.groupby(px.index.year).last()
-year_end.loc[2019] = px.iloc[0]                                 # the first price stands in for the end of 2019
-year_end = year_end.sort_index()
-yearly = year_end.pct_change().dropna()
-print((100 * yearly).round(1).to_string())
-best = yearly.idxmax(axis=1)
-worst = yearly.idxmin(axis=1)
-p("best performer of each year", "  ".join(f"{y} {t}" for y, t in best.items()))
-p("worst performer of each year", "  ".join(f"{y} {t}" for y, t in worst.items()))
-YEARS = range(2021, 2026)
-p("ticker held by 'last year's best' in each year", "  ".join(f"{y} {best[y - 1]}" for y in YEARS))
-p("years in which last year's best was the best again / was the worst", f"{sum(best[y - 1] == best[y] for y in YEARS)} / {sum(best[y - 1] == worst[y] for y in YEARS)} of {len(YEARS)}")
-
-print("\n== three portfolios, weights set at each year end and held for the next year ==")
-LIMIT5 = 0.40
-RULES = {
-    "equal weight": lambda b: pd.Series(1 / len(T), index=T),
-    "last year's best": lambda b: pd.Series({t: float(t == b) for t in T}),
-    "last year's best, 40% limit": lambda b: cap(pd.Series({t: float(t == b) for t in T}), LIMIT5),
+# ------------------------------------------------------------------ limits ----
+print("\n== limits on the weights by forecast ==")
+rows = {
+    "the rule, no limit": w_rule,
+    f"position limit of {LIMIT:.0%}": position_limit(w_rule, LIMIT),
+    "no short selling": no_short(w_rule),
+    "both limits": position_limit(no_short(w_rule), LIMIT),
 }
-p("the capped weights when NVDA was last year's best", pct(RULES["last year's best, 40% limit"]("NVDA"), 0))
-spy = px["SPY"].pct_change()
-cov = px.pct_change().loc["2021":].cov() * 252                   # yearly covariance of daily returns, 2021-2025
-res, paths = {}, {}
-for name, rule in RULES.items():
-    value, values, rets, turns, held = 1.0, [], {}, {}, None
-    for y in YEARS:
-        w = rule(best[y - 1])                                    # decided on the last trading day of year y - 1
-        rel = px[px.index.year == y] / year_end.loc[y - 1]       # each ticker's price over its price at that close
-        path = (rel * w).sum(axis=1)                             # value of 1 dollar, weights left to drift
-        turns[y] = turnover(w, held) if held is not None else 1.0
-        held = rel.iloc[-1] * w / path.iloc[-1]                  # the weights the year ends with
-        rets[y] = path.iloc[-1] - 1
-        values.append(value * path)
-        value *= path.iloc[-1]
-    v = pd.concat([pd.Series([1.0], index=[px[px.index.year == 2020].index[-1]]), pd.concat(values)])
-    r = v.pct_change().dropna()
-    act = r - spy.loc[r.index]
-    net = np.prod([(1 + rets[y]) * (1 - COST * turns[y]) for y in YEARS])
-    res[name] = dict(rets=rets, turns=turns, total=value - 1, net=net - 1, vol=r.std() * np.sqrt(252),
-                     ar=252 * act.mean(), te=np.sqrt(252) * act.std())
-    paths[name] = v
-    p(f"{name}: return by year", "  ".join(f"{y} {x:+.1%}" for y, x in rets.items()))
-    p("  $1 became / total return / worst year", f"${value:.2f} / {value - 1:+.1%} / {min(rets.values()):+.1%}")
-    p("  volatility a year (daily returns)", f"{res[name]['vol']:.1%}")
-    ar, te = res[name]["ar"], res[name]["te"]
-    p("  active return a year / tracking error a year / information ratio", f"{ar:+.2%} / {te:.2%} / {ar / te:.2f}")
-    assert round(round(100 * ar, 2) / round(100 * te, 2), 2) == round(ar / te, 2)   # the ratio redoes from the digits shown
-    p("  turnover at each year end after the first purchase", "  ".join(f"{y - 1} {x:.1%}" for y, x in turns.items() if y > 2021))
-    p("  turnover in all, first purchase included / cost / total return after cost", f"{sum(turns.values()):.1%} / {COST * sum(turns.values()):.2%} / {net - 1:+.1%}")
-    w_nvda = rule("NVDA")
-    bench = pd.Series({t: float(t == "SPY") for t in T})
-    p("  with NVDA as last year's best: active share against SPY", f"{0.5 * (w_nvda - bench).abs().sum():.0%}")
-    p("  with NVDA as last year's best: share of the variance", pct(risk_share(w_nvda, cov), 0))
-spy_path = px["SPY"].loc[paths["equal weight"].index] / year_end.loc[2020, "SPY"]
-spy_r = spy_path.pct_change().dropna()
-p("SPY: $1 became / total return / worst year / volatility", f"${spy_path.iloc[-1]:.2f} / {spy_path.iloc[-1] - 1:+.1%} / {yearly.loc[2021:, 'SPY'].min():+.1%} / {spy_r.std() * np.sqrt(252):.1%}")
-p("days of returns, 2021 to 31 October 2025", f"{len(spy_r)}")
-y = 2022
-shown = (100 * yearly.loc[y]).round(1)                           # the digits the post's table shows
-others = [t for t in T if t != best[y - 1]]
-by_hand = 0.40 * shown[best[y - 1]] + 0.15 * shown[others].sum()
-p(f"by hand, {y}, 40% limit: 0.40 x {best[y - 1]} + 0.15 x sum of the other four", f"0.40 x {shown[best[y - 1]]:+.1f} + 0.15 x {shown[others].sum():+.1f} = {0.40 * shown[best[y - 1]]:+.2f} {0.15 * shown[others].sum():+.2f} = {by_hand:+.1f}")
-assert round(by_hand, 1) == round(100 * res["last year's best, 40% limit"]["rets"][y], 1)
-factors = [round(1 + x, 4) for x in res["last year's best"]["rets"].values()]
-p("by hand, last year's best: product of (1 + return)", " x ".join(f"{x:.4f}" for x in factors) + f" = {np.prod(factors):.2f}")
-assert round(np.prod(factors), 2) == round(1 + res["last year's best"]["total"], 2)
-one = paths["last year's best"]
-others_above = (one.loc["2023":] >= np.minimum(paths["equal weight"], paths["last year's best, 40% limit"]).loc["2023":]).sum()
-p("last year's best: highest value before the end of 2022 / value at the end of 2022", f"${one.loc[:'2022'].max():.2f} on {one.loc[:'2022'].idxmax():%d %B %Y} / ${one.loc['2022'].iloc[-1]:.2f}")
-p("last year's best: value at the end of 2021 / at the end of 2023", f"${one.loc['2021'].iloc[-1]:.2f} / ${one.loc['2023'].iloc[-1]:.2f}")
-p("days from 2023 on which it was not below both other portfolios", f"{others_above}")
-p("return of each ticker, end of 2020 to 31 October 2025", "  ".join(f"{t} {x:+.1%}" for t, x in (px.iloc[-1] / year_end.loc[2020] - 1).items()))
-p("volatilities a year, 2021-2025", pct(np.sqrt(pd.Series(np.diag(cov), index=T)), 1))
-p("average correlation: NVDA, GS, XOM with SPY / GLD with the other four", f"{px.pct_change().loc['2021':].corr().loc['SPY', ['NVDA', 'GS', 'XOM']].mean():.2f} / {px.pct_change().loc['2021':].corr().loc['GLD', T[:4]].mean():.2f}")
+for name, w in rows.items():
+    p(name, f"{pct(w)}   sum of sizes {100 * w.abs().sum():.1f}%   not invested {abs(100 * (1 - w.abs().sum())):.1f}%")
+    assert w.abs().max() <= LIMIT + 1e-12 or "position" not in name and "both" not in name
+w_cap, w_long, w_both = rows[f"position limit of {LIMIT:.0%}"], rows["no short selling"], rows["both limits"]
+longs = forecast[forecast > 0]
+p("excess cut from Nvidia's short position (points)", f"{100 * (abs(w_rule['Nvidia']) - LIMIT):.1f}")
+p("sum of the two positive forecasts", f"{longs.sum():.2f}")
+p("position limit: 60 x forecast / that sum", "  ".join(f"{n} {60 * x / longs.sum():.1f}" for n, x in longs.items()))
+p("no short selling: 100 x forecast / that sum", "  ".join(f"{n} {100 * x / longs.sum():.1f}" for n, x in longs.items()))
+assert np.allclose(w_cap[longs.index], 0.6 * longs / longs.sum()) and np.allclose(w_long[longs.index], longs / longs.sum())
+assert np.allclose(w_both, [LIMIT, 0, LIMIT])
+w50 = position_limit(w_long, 0.50)
+assert np.allclose(w50, [0.5, 0, 0.5])
+# self-check of the limit on four made-up weights: two passes are needed, and the sizes still add up to 100%
+assert np.allclose(position_limit(pd.Series([0.5, 0.3, 0.15, 0.05]), 0.35), [0.35, 0.35, 0.225, 0.075])
+p("no short selling, then a position limit of 50%", f"{pct(w50)}   not invested {abs(100 * (1 - w50.abs().sum())):.1f}%")
+p("  excess cut from Netflix (points)", f"{100 * (round(w_long['Netflix'], 3) - 0.50):.1f}")
 
-print("\n== equal weight bought at the end of 2020 and never traded again ==")
-rel = px.loc[px.index.year >= 2021] / year_end.loc[2020]
-held = (rel / len(T)).div((rel / len(T)).sum(axis=1), axis=0)
-p("weights on the last day", pct(held.iloc[-1], 1))
-p("first day NVDA's weight closed above 40%", f"{(held['NVDA'] > LIMIT5).idxmax():%d %B %Y}")
-p("$1 became / total return", f"${(rel / len(T)).sum(axis=1).iloc[-1]:.2f} / {(rel / len(T)).sum(axis=1).iloc[-1] - 1:+.1%}")
+# ------------------------------------------- the diversification floor ----
+print("\n== the year: the diversification floor, sigma x sqrt(rho) ==")
+r = (px / px.shift(1) - 1).dropna() * 100            # daily returns in percent
+vol, corr = r.std(), r.corr()
+pairs = [corr.iloc[i, j] for i in range(3) for j in range(i + 1, 3)]
+sigma, rho = round(vol.mean(), 2), round(np.mean(pairs), 3)   # three decimals: at two the floor's last digit changes
+p("first / last day of returns / number of days", f"{r.index[0]:%d %B %Y} / {r.index[-1]:%d %B %Y} / {len(r)}")
+p("daily volatility of each company (%)", "  ".join(f"{k} {v:.2f}" for k, v in vol.items()))
+p("average of the three volatilities (%)", f"{vol.mean():.2f}")
+p("the three correlations / their average", f"{pairs[0]:+.2f} {pairs[1]:+.2f} {pairs[2]:+.2f} / {np.mean(pairs):.3f}")
+p(f"floor with very many stocks: {sigma} x sqrt({rho})", f"{np.sqrt(rho):.4f}, {sigma * round(np.sqrt(rho), 4):.2f}")
+p(f"floor if the correlation were 0.5: {sigma} x sqrt(0.5)", f"{np.sqrt(0.5):.4f}, {sigma * round(np.sqrt(0.5), 4):.2f}")
 
-# ---------------------------------------------------------------- charts ----
+# ---------------------------------------------------------------- leverage ----
+print("\n== $10,000 in each company at the close of 21 October, held for the ten days ==")
+start = pd.Series(10_000.0, index=px.columns)
+now = (start * ten.iloc[-1] / ten.iloc[0]).round(2)
+total = now.sum()
+p("dollars on 4 November / total", "  ".join(f"{k} {v:,.2f}" for k, v in now.items()) + f" / {total:,.2f}")
+loss = total - start.sum()
+p("gain or loss in dollars / in percent of the $30,000", f"{loss:+,.2f} / {100 * loss / start.sum():+.2f}%")
+lev = round(1.5 * round(loss, 2), 2)   # the post's step: 1.5 times the loss, from the loss to the cent
+p("with $15,000 borrowed, $15,000 in each: weights add up to", f"{45_000 / 30_000:.0%}")
+p("  1.5 x the loss", f"1.5 x {abs(loss):,.2f} = {abs(lev):,.2f}")
+p("  gain or loss in dollars / in percent of its own $30,000", f"{lev:+,.2f} / {100 * lev / start.sum():+.2f}%")
+
+# ---------------------------------------------------------------- turnover ----
+print("\n== turnover on 4 November, from the weights the ten days left ==")
+current = (now / total).round(3)                # weights to one decimal of a percent, as the post shows them
+p("weights now, after the ten days and no trade", pct(current))
+assert abs(current.sum() - 1) < 1e-9
+targets = {"a third in each again (rebalancing)": pd.Series(1 / 3, index=px.columns), "the rule with both limits": w_both, "the rule with no limit": w_rule}
+for name, target in targets.items():
+    change = target.round(3) - current
+    turn = round(change.abs().sum(), 3)         # turnover: the sum of the sizes of the changes in weight
+    p(name, f"changes {pct(change)}")
+    p("  turnover / dollars traded / cost at 0.05%", f"{100 * turn:.1f}% / {turn * total:,.2f} / ${COST * round(turn * total, 2):.2f}")
+
+# ---------------------------------------------- the year: weights move ----
+print("\n== the year: a third in each on the first day, no trade after ==")
+value = px / px.iloc[0] / 3                    # what a third of one dollar in each company is worth
+drift = value.div(value.sum(axis=1), axis=0)
+p("first day / last day", f"{px.index[0]:%d %B %Y} / {px.index[-1]:%d %B %Y}")
+p("price change over the year (%)", "  ".join(f"{k} {100 * (v - 1):+.1f}" for k, v in (px.iloc[-1] / px.iloc[0]).items()))
+p("weights on the last day", pct(drift.iloc[-1]))
+top = drift.idxmax(axis=1)
+above = drift.max(axis=1) > LIMIT
+first_above = above.idxmax()
+p(f"first close with a weight above {LIMIT:.0%}", f"{first_above:%d %B %Y}: {top[first_above]} {100 * drift.max(axis=1)[first_above]:.1f}%")
+later = drift["Apple"][first_above:].iloc[1:]
+p(f"later closes with Apple's weight at or below {LIMIT:.0%}, with no trade", f"{(later <= LIMIT).sum()} of {len(later)}")
+
+# ------------------------------------------------------------------- chart ----
 cs.apply()
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "Volatility of an equal-weight portfolio of made-up stocks, each at 30%")
-ns = np.arange(1, 41)
-for rho, col in [(1.0, cs.BLUE), (0.5, cs.MAROON), (0.0, cs.GREY)]:
-    ax.plot(ns, 100 * mix_vol(ns, rho), color=col, label=f"every pair of stocks has a correlation of {rho:g}")
-ax.axhline(100 * SIG * np.sqrt(0.5), color=cs.MAROON, lw=1, ls="--", label="floor at a correlation of 0.5")
-cs.note(ax, f"4 stocks, correlation 0.5: {mix_vol(4, 0.5):.2%}", (4, 100 * mix_vol(4, 0.5)), (24, 22))
-cs.note(ax, f"40 stocks, correlation 0.5: {mix_vol(40, 0.5):.2%}", (40, 100 * mix_vol(40, 0.5)), (-16, 24))
-cs.note(ax, f"4 stocks, correlation 0: {mix_vol(4, 0.0):.2%}", (4, 100 * mix_vol(4, 0.0)), (14, -70))
-cs.note(ax, f"floor at a correlation of 0.5: {SIG * np.sqrt(0.5):.2%}", (26, 100 * SIG * np.sqrt(0.5)), (0, -40), dot=False)
-ax.set_ylim(0, 32)
-ax.set_xlabel("Number of stocks in the portfolio")
-ax.set_ylabel("Volatility of the portfolio (% a year)")
+fig, ax = plt.subplots(figsize=(8, 5))
+for name, colour in zip(drift.columns, [cs.MAROON, cs.BLUE, cs.GREEN]):
+    ax.plot(drift.index, 100 * drift[name], color=colour, lw=2, label=f"{name}'s weight")
+ax.axhline(100 * LIMIT, color=cs.GREY, lw=1.5, ls="--", label=f"a position limit of {LIMIT:.0%}")
+last = drift.index[-1]
+cs.note(ax, f"{day(first_above)}: Apple's weight first closes above 40%", (first_above, 100 * drift["Apple"][first_above]), (-12, 22))
+cs.note(ax, f"{day(last)}: Apple {100 * drift['Apple'][last]:.1f}%", (last, 100 * drift["Apple"][last]), (-14, 16))
+cs.note(ax, f"{day(last)}: Netflix {100 * drift['Netflix'][last]:.1f}%", (last, 100 * drift["Netflix"][last]), (-14, -16))
+ax.set_ylim(15, 52)
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+ax.set_xlabel("Trading day, 5 November 2025 to 4 November 2026")
+ax.set_ylabel("Weight in the portfolio (%)")
+cs.title(ax, "A third in each company and no trade: the weights for a year")
 ax.legend()
-cs.save(fig, OUT / "diversification.svg")
-
-fig, ax = plt.subplots(figsize=(8, 4.4))
-cs.title(ax, "One dollar in three portfolios of the five tickers and in SPY, 2021 to October 2025")
-for name, s, col in [("Last year's best", paths["last year's best"], cs.MAROON),
-                     ("Last year's best, 40% limit", paths["last year's best, 40% limit"], cs.BLUE),
-                     ("SPY", spy_path, cs.GREY),
-                     ("Equal weight", paths["equal weight"], cs.PURPLE)]:
-    ax.plot(s.index, s, color=col, label=name)
-for name, off in [("last year's best", (8, -14)), ("last year's best, 40% limit", (8, 10)), ("equal weight", (8, -2))]:
-    s = paths[name]
-    cs.note(ax, f"${s.iloc[-1]:.2f}", (s.index[-1], s.iloc[-1]), off)
-cs.note(ax, f"${spy_path.iloc[-1]:.2f}", (spy_path.index[-1], spy_path.iloc[-1]), (8, 0))
-s = paths["last year's best"].loc["2022"]
-cs.note(ax, f"end of 2022: ${s.iloc[-1]:.2f}", (s.index[-1], s.iloc[-1]), (30, -18))
-s = paths["last year's best"].loc[:"2022"]
-cs.note(ax, f"{s.idxmax():%d %B %Y}: ${s.max():.2f}", (s.idxmax(), s.max()), (14, 26))
-ax.margins(x=0.09)
-ax.set_ylim(0.4, 6.0)
-ax.set_xlabel("Date")
-ax.set_ylabel("Value of one dollar invested at the end of 2020 ($)")
-ax.legend()
-cs.save(fig, OUT / "portfolios.svg")
+cs.save(fig, OUT / "weights-move.svg")

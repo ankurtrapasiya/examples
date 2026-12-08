@@ -1,12 +1,15 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "pandas", "matplotlib", "scipy"]
+# dependencies = ["numpy", "pandas", "matplotlib"]
 # ///
-"""Numbers and charts for the alphas post.
+"""Numbers and charts for the post "Alphas: a formula, a universe and a test of whether it worked".
 
-Part 1 (the concept) uses made-up numbers only: a five-stock scaling example, a simulated signal
-whose strength is built in, the decay and combining formulas. Part 2 (the worked example) takes one
-formula, Alpha#10 of Kakushadze's "101 Formulaic Alphas" (Appendix A), through the five tickers.
+A universe of three stocks: Tesla (TSLA), Google (GOOGL) and Costco (COST). The rule scores each
+stock with minus its return of the day; the scores become weights that add up to zero; the weights
+earn the next day's returns; the test is the correlation of the weights with those returns.
+Prices: one year of adjusted closes to 27 October 2026, the last trading day before the post's
+date, downloaded once from Yahoo Finance by examples/fetch_recent.py and kept in prices.csv next
+to this file, so the numbers never move.
 Run:  uv run examples/alphas-formula-universe-test/alphas.py
 """
 import sys
@@ -15,217 +18,146 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.stats import rankdata
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("alphas-formula-universe-test")
-rng = np.random.default_rng(7)
+NAMES = {"TSLA": "Tesla", "GOOGL": "Google", "COST": "Costco"}
 
 
-def row_ic(score, ret):
-    """Rank correlation of score with return, one value per row (per day): rank both, then the
-    ordinary correlation of the ranks."""
-    a = rankdata(score, axis=1)
-    b = rankdata(ret, axis=1)
-    a = a - a.mean(axis=1, keepdims=True)
-    b = b - b.mean(axis=1, keepdims=True)
-    return (a * b).sum(axis=1) / np.sqrt((a ** 2).sum(axis=1) * (b ** 2).sum(axis=1))
+def p(label, value):
+    print(f"{label:<70} {value}")
 
 
-# ---------------------------------------------------------------- Part 1: putting scores on one scale
-print("PART 1")
-print("Five raw scores on a made-up day, put on one scale")
-raw = pd.Series([-2.0, 1.0, 3.0, 4.0, 40.0], index=["AAPL", "JPM", "COST", "MSFT", "TSLA"])   # real names, made-up scores
-wins = raw.clip(raw.sort_values().iloc[1], raw.sort_values().iloc[-2])   # winsorise: pull the two ends in to their neighbours
-scale = pd.DataFrame({
-    "raw": raw,
-    "rank": raw.rank(pct=True),                                          # 0.2 .. 1.0
-    "z-score": (raw - raw.mean()) / raw.std(ddof=0),
-    "winsorised": wins,
-    "z of winsorised": (wins - wins.mean()) / wins.std(ddof=0),
-    "minus the mean": wins - wins.mean(),                                # neutralised: sums to zero
-})
-print(scale.round(2).to_string())
-print(f"mean raw {raw.mean():.1f}, sd raw {raw.std(ddof=0):.2f}; mean winsorised {wins.mean():.1f}, "
-      f"sd winsorised {wins.std(ddof=0):.2f}; sum of 'minus the mean' {(wins - wins.mean()).sum():.1f}")
-
-# ---------------------------------------------------------------- Part 1: one toy day, three stocks
-print()
-print("Three stocks, one made-up day: the coefficient by hand")
-toy = pd.DataFrame({"yesterday ($)": [200.0, 100.0, 1000.0], "today ($)": [204.0, 99.0, 970.0],          # round, made-up prices
-                    "next day (%)": [-0.5, 1.0, 0.2]}, index=["AAPL", "JPM", "COST"])
-toy["move today (%)"] = (toy["today ($)"] / toy["yesterday ($)"] - 1) * 100
-toy["score"] = -toy["move today (%)"]
-toy["rank of score"] = toy["score"].rank()
-toy["rank of next day"] = toy["next day (%)"].rank()
-print(toy.to_string())
-print(f"coefficient that day: {row_ic(toy[['score']].T.values, toy[['next day (%)']].T.values)[0]:.2f}")
-
-# ---------------------------------------------------------------- Part 1: a signal with a known strength
-print()
-print("A simulated signal with the strength built in")
-TRUE_IC, DAYS = 0.05, 250
+def weights_from(score):
+    """Subtract the day's mean score, then divide by the sum of the sizes: each row adds up to
+    zero and its sizes add up to one."""
+    gap = score.sub(score.mean(axis=1), axis=0)
+    return gap.div(gap.abs().sum(axis=1), axis=0)
 
 
-def simulate(n):
-    """score and next-day return for n stocks over DAYS days, correlated by TRUE_IC by construction"""
-    s = rng.standard_normal((DAYS, n))
-    r = TRUE_IC * s + np.sqrt(1 - TRUE_IC ** 2) * rng.standard_normal((DAYS, n))
-    return s, r
+def ic(w, r):
+    """Information coefficient: the correlation of every weight with the return that followed."""
+    return np.corrcoef(w.to_numpy().ravel(), r.to_numpy().ravel())[0, 1]
 
 
-sim = {}
-for n in (500, 5):
-    s, r = simulate(n)
-    real = row_ic(s, r)
-    luck = row_ic(rng.permuted(s, axis=1), r)                            # same scores, dealt to the wrong stocks
-    sim[n] = (real, luck)
-    print(f"{n:>3} stocks: built-in signal  mean {real.mean():+.3f}  day-to-day sd {real.std():.3f}  days above 0: {100 * (real > 0).mean():.0f}%")
-    print(f"{n:>3} stocks: shuffled scores  mean {luck.mean():+.3f}  day-to-day sd {luck.std():.3f}  days above 0: {100 * (luck > 0).mean():.0f}%")
+day = lambda d: f"{d.day} {d:%b}"
+minus = lambda s: s.replace("-", "−")   # chart labels use the same minus sign as the axis ticks
+three = lambda row, f: " / ".join(f"{v:{f}}" for v in row)
 
-# ---------------------------------------------------------------- Part 1: decay and combining, from the formulas
-print()
-print("Decay: IC(j) = IC(1) * g^(j-1), half-life 3 days, IC(1) = 0.08")
-g = 0.5 ** (1 / 3)
-print(f"g = {g:.3f}; a holding period of 0.6 days is a turnover of {100 / 0.6:.0f}% a day")
-print("  ".join(f"day {j}: {0.08 * g ** (j - 1):.3f}" for j in (1, 2, 3, 4, 7, 10)))
-print("Combining two equal signals: IC(com) = IC * sqrt(2 / (1 + corr)), IC = 0.05")
-print("  ".join(f"corr {c}: {0.05 * np.sqrt(2 / (1 + c)):.4f}" for c in (0, 0.5, 0.9, 1)))
+# Prices to the cent and returns to two decimals, as the post's tables show them, so a reader
+# can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2).rename(columns=NAMES)
+ret = ((px / px.shift(1) - 1) * 100).round(2).dropna()   # daily returns in percent
+score = -ret                                             # the rule: minus today's return
+w = weights_from(score)
+nxt = ret.shift(-1)                                      # each stock's return on the next day
+w, nxt = w.iloc[:-1], nxt.iloc[:-1]                      # the last day has no next day
+alpha = (w * nxt).sum(axis=1)                            # the alpha's return, in percent, by the day of the forecast
+assert w.notna().all().all() and (w.sum(axis=1).abs() < 1e-12).all() and ((w.abs().sum(axis=1) - 1).abs() < 1e-12).all()
+assert ((w.abs().max(axis=1) - 0.5).abs() < 1e-12).all()   # three stocks: one is always alone on its side
 
-# ---------------------------------------------------------------- Part 2: one alpha on the five tickers
-print()
-print("PART 2")
-SHOW_DAY = pd.Timestamp("2024-01-10")
-HORIZONS = [1, 2, 3, 5, 10, 20]
-px = md.prices()
-d1 = px.diff()                                                           # today's close minus yesterday's
+# ------------------------------------------------------------ the table ----
+print("== Table 1: closes in dollars, Tesla / Google / Costco ==")
+ten = w.index[-10:]                                      # the last ten forecasts of the year
+rows = px.index[px.index.get_loc(ten[0]) - 1:]
+for d in rows:
+    p(f"{day(d)} {d.year}", three(px.loc[d], ".2f"))
+p("closes in the table / forecasts with a next day in it", f"{len(rows)} / {len(ten)}")
 
+# ---------------------------------------------------- one day, by hand ----
+d = ten[-1]
+n = px.index[px.index.get_loc(d) + 1]
+b = px.index[px.index.get_loc(d) - 1]
+print(f"\n== {day(d)}: scores, weights and the return of {day(n)} ==")
+p(f"Tesla's close on {day(b)} / {day(d)} / return", f"{px.Tesla[b]:.2f} / {px.Tesla[d]:.2f} / {(px.Tesla[d] / px.Tesla[b] - 1) * 100:+.2f}%")
+p(f"{day(d)}: returns (%)", three(ret.loc[d], "+.2f"))
+p(f"{day(d)}: scores", three(score.loc[d], "+.2f"))
+mean = score.loc[d].mean()
+gap = score.loc[d] - mean
+p(f"{day(d)}: sum of the scores / mean score", f"{score.loc[d].sum():+.2f} / {mean:+.3f}")
+p(f"{day(d)}: score minus mean", three(gap, "+.3f"))
+p(f"{day(d)}: sum of the sizes", f"{gap.abs().sum():.3f}")
+p(f"{day(d)}: weights", three(w.loc[d], "+.3f"))
+p(f"{day(d)}: cents in each stock for each dollar held", three(w.loc[d] * 100, "+.1f"))
+p(f"{day(d)}: weights add up to / long side / short side", f"{abs(w.loc[d].sum()):.3f} / {w.loc[d].clip(lower=0).sum():+.3f} / {w.loc[d].clip(upper=0).sum():+.3f}")
+p(f"{day(n)}: returns (%)", three(nxt.loc[d], "+.2f"))
+prod = w.loc[d] * nxt.loc[d]
+p(f"weight x next return", three(prod, "+.3f"))
+p(f"the alpha's return for {day(d)}, earned on {day(n)} (%)", f"{alpha[d]:+.3f} = {alpha[d]:+.2f}")
+p(f"{day(n)}: mean return of the three (%)", f"{nxt.loc[d].mean():+.2f}")
+# every step redoes from the digits the post shows
+g3 = (score.loc[d] - round(mean, 3)).round(3)
+assert (g3 == gap.round(3)).all() and round(g3.abs().sum(), 3) == round(gap.abs().sum(), 3)
+assert ((g3 / round(g3.abs().sum(), 3)).round(3) == w.loc[d].round(3)).all()
+p3 = (w.loc[d].round(3) * nxt.loc[d]).round(3)
+assert (p3 == prod.round(3)).all() and round(p3.sum(), 3) == round(alpha[d], 3)
+assert round((px.Tesla[d] / px.Tesla[b] - 1) * 100, 2) == ret.Tesla[d]
+p(f"{day(d)}: score minus mean as shown, added up", f"{g3.sum():+.3f}")
+p("if all three rose 2% on the next day: weights as shown x 2, added up", f"{abs((w.loc[d].round(3) * 2).sum()):.3f}")
 
-def raw_signal(window):
-    """keep today's move if the close moved the same way every day of the window, else flip its sign"""
-    lo, hi = d1.rolling(window).min(), d1.rolling(window).max()
-    return d1.where(lo > 0, d1.where(hi < 0, -d1)).where(lo.notna())   # no score until the window is full
+# ------------------------------------------------------- the ten days ----
+print("\n== the ten days: weights Tesla / Google / Costco, the alpha's return next day (%) ==")
+for t in ten:
+    p(f"{day(t)}", f"{three(w.loc[t], '+.3f')}   {alpha[t]:+.3f}")
+p("ten days: the alpha's returns add up to (%)", f"{alpha[ten].sum():+.2f}")
+p("ten days: days with a positive return", f"{(alpha[ten] > 0).sum()} of {len(ten)}")
+assert round(alpha[ten].round(3).sum(), 2) == round(alpha[ten].sum(), 2)   # the column adds up as shown
+p("ten days: pairs / information coefficient", f"{3 * len(ten)} / {ic(w.loc[ten], nxt.loc[ten]):+.2f}")
+one = pd.Series({t: ic(w.loc[[t]], nxt.loc[[t]]) for t in w.index})
+p(f"{day(d)} alone: correlation of its three pairs", f"{one[d]:+.2f}")
+p("days of the year whose three pairs give a correlation above +0.5 or below -0.5", f"{(one.abs() > 0.5).sum()} of {len(one)}")
 
+# ------------------------------------------------------------ the year ----
+print("\n== the year ==")
+p("first / last close", f"{px.index[0]:%d %B %Y} / {px.index[-1]:%d %B %Y}")
+p("closes / returns / forecasts with a next day / pairs", f"{len(px)} / {len(ret)} / {len(w)} / {w.size}")
+year_ic = ic(w, nxt)
+p("year: information coefficient", f"{year_ic:+.3f}")
+p("year: the alpha's returns add up to (%)", f"{alpha.sum():+.2f}")
+p("year: days with a positive return", f"{(alpha > 0).sum()} of {len(alpha)}")
+# The weights average zero, so the covariance of the pairs is the sum of weight x next return over (pairs - 1).
+W, R = w.to_numpy().ravel(), nxt.to_numpy().ravel()
+cov = np.cov(W, R)[0, 1]
+p("year: mean weight", f"{abs(W.mean()):.3f}")
+p("year: sum of weight x next return / (pairs - 1) = covariance", f"{alpha.sum():+.2f} / {W.size - 1} = {cov:+.4f}")
+# a correlation is the covariance over two standard deviations, so it has the covariance's sign
+assert abs(W.mean()) < 1e-12 and abs(cov - alpha.sum() / (W.size - 1)) < 1e-12 and abs(cov / (W.std(ddof=1) * R.std(ddof=1)) - year_ic) < 1e-12
+assert round(round(alpha.sum(), 2) / (W.size - 1), 4) == round(cov, 4)
 
-alpha = raw_signal(4).rank(axis=1, pct=True).dropna()                    # Alpha#10: ranked across the five, 0.2 .. 1.0
-fwd = {h: (px.shift(-h) / px - 1).reindex(alpha.index) for h in HORIZONS}
+half = len(alpha) // 2
+print("\n== the same test on parts of the year: days / pairs / information coefficient / sum of the alpha's returns (%) ==")
+parts = {"the ten days": ten, "first half": alpha.index[:half], "second half": alpha.index[half:], "the year": alpha.index}
+for name, idx in parts.items():
+    p(f"{name}: {day(idx[0])} {idx[0].year} to {day(idx[-1])} {idx[-1].year}",
+      f"{len(idx)} / {3 * len(idx)} / {ic(w.loc[idx], nxt.loc[idx]):+.3f} / {alpha[idx].sum():+.2f}")
+assert round(round(alpha[:half].sum(), 2) + round(alpha[half:].sum(), 2), 2) == round(alpha.sum(), 2)
+ic1, ic2 = round(ic(w[:half], nxt[:half]), 3), round(ic(w[half:], nxt[half:]), 3)
+p("second half's coefficient minus the first half's", f"{ic2:+.3f} - ({ic1:+.3f}) = {ic2 - ic1:.3f}")
+p("days on which one stock has a weight of +0.5 or -0.5", f"{(w.abs().max(axis=1).round(12) == 0.5).sum()} of {len(w)}")
 
-day = pd.DataFrame({"today's move ($)": d1.loc[SHOW_DAY], "raw score": raw_signal(4).loc[SHOW_DAY],
-                    "rank": alpha.loc[SHOW_DAY], "next day's return (%)": 100 * fwd[1].loc[SHOW_DAY]})
-day["rank of that return"] = day["next day's return (%)"].rank(pct=True)
-print(f"One day, {SHOW_DAY.date()}")
-print(day.round(2).to_string())
-print(f"coefficient that day: {row_ic(alpha.loc[[SHOW_DAY]].values, fwd[1].loc[[SHOW_DAY]].values)[0]:.2f}")
+# The opposite rule, score = plus today's return: every weight changes sign, so every result does.
+flip = weights_from(ret).iloc[:-1]
+assert np.allclose(flip, -w)
+p("opposite rule (score = plus the return): return for 26 Oct / year's sum / year's coefficient",
+  f"{(flip.loc[d] * nxt.loc[d]).sum():+.2f} / {(flip * nxt).sum(axis=1).sum():+.2f} / {ic(flip, nxt):+.3f}")
 
-
-def daily_ic(h, years=None):
-    ok = fwd[h].notna().all(axis=1)
-    if years is not None:
-        ok &= alpha.index.year.isin(years)
-    return row_ic(alpha[ok].values, fwd[h][ok].values), fwd[h][ok].values
-
-
-def luck_band(ret, reps=2000):
-    """What the average coefficient would be with no signal: deal each day's five ranks to the
-    tickers at random, average over the days, repeat. Returns the middle 95% of those averages."""
-    base = np.tile(np.arange(1.0, 6.0), (len(ret), 1))
-    means = [row_ic(rng.permuted(base, axis=1), ret).mean() for _ in range(reps)]
-    return np.percentile(means, [2.5, 97.5])
-
-
-ic1, ret1 = daily_ic(1)
-lo1, hi1 = luck_band(ret1)
-print()
-print(f"All {len(ic1)} days, next-day return: average coefficient {ic1.mean():+.3f}, day-to-day sd {ic1.std():.2f}, "
-      f"days above 0: {100 * (ic1 > 0).mean():.0f}%")
-print(f"What luck alone gives for that average (middle 95% of 2000 shuffles): {lo1:+.3f} to {hi1:+.3f}")
-
-print()
-print("By horizon")
-hz = []
-for h in HORIZONS:
-    ic, ret = daily_ic(h)
-    lo, hi = (lo1, hi1) if h == 1 else luck_band(ret)                    # one band per horizon, quoted everywhere
-    hz.append({"days ahead": h, "average coefficient": ic.mean(), "luck low": lo, "luck high": hi})
-hz = pd.DataFrame(hz).set_index("days ahead")
-print(hz.round(3).to_string())
-
-print()
-print("By year, next-day return")
-yr = []
-for y in range(2020, 2026):
-    ic, ret = daily_ic(1, [y])
-    lo, hi = luck_band(ret, 1000)
-    yr.append({"year": y, "days": len(ic), "average coefficient": ic.mean(), "luck low": lo, "luck high": hi})
-yr = pd.DataFrame(yr).set_index("year")
-print(yr.round(3).to_string())
-
-moved = (alpha.values[1:] != alpha.values[:-1]).any(axis=1)             # the ranking differs from the day before
-print()
-print(f"The ranking differs from the previous day's on {100 * moved.mean():.0f}% of days")
-
-print()
-copy = raw_signal(5).rank(axis=1, pct=True).dropna()                     # the near copy: same rule, five-day window
-both = alpha.index.intersection(copy.index)
-same = row_ic(alpha.loc[both].values, copy.loc[both].values)
-print(f"Near copy (window 5 instead of 4): average daily rank correlation with the alpha {same.mean():.2f}; "
-      f"identical ranking on {100 * (alpha.loc[both].values == copy.loc[both].values).all(axis=1).mean():.0f}% of days")
-icc, _ = daily_ic(1)
-okc = fwd[1].loc[both].notna().all(axis=1)
-print(f"Near copy's own average coefficient, next-day return: {row_ic(copy.loc[both][okc].values, fwd[1].loc[both][okc].values).mean():+.3f}")
-
-# ---------------------------------------------------------------- charts
+# ------------------------------------------------------------------- chart ----
 cs.apply()
-fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 3.8 * 2))
-real, luck = sim[500]
-bins = np.linspace(-0.15, 0.25, 41)
-ax1.hist(luck, bins=bins, color=cs.BLUE, alpha=0.55, label="shuffled scores: no signal")
-ax1.hist(real, bins=bins, color=cs.MAROON, alpha=0.6, label=f"simulated signal, strength {TRUE_IC} built in")
-ax1.axvline(0, color=cs.GREY, lw=0.8)
-ax1.set_xlabel("One day's coefficient across 500 simulated stocks")
-ax1.set_ylabel(f"Number of days (of {DAYS})")
-cs.title(ax1, "One day at a time, a real signal and luck overlap", 1)
-ax1.legend()
-
-n_days = np.arange(1, DAYS + 1)
-ax2.plot(n_days, np.cumsum(real) / n_days, color=cs.MAROON, label=f"simulated signal, strength {TRUE_IC} built in")
-ax2.plot(n_days, np.cumsum(luck) / n_days, color=cs.BLUE, label="shuffled scores: no signal")
-ax2.axhline(TRUE_IC, color=cs.GREY, lw=0.8, ls="--")
-ax2.axhline(0, color=cs.GREY, lw=0.8)
-cs.note(ax2, f"after {DAYS} days: {real.mean():.3f}", (DAYS, real.mean()), (-50, -30))
-cs.note(ax2, f"after {DAYS} days: {luck.mean():.3f}", (DAYS, luck.mean()), (-50, 26))
-ax2.set_xlabel("Days averaged so far")
-ax2.set_ylabel("Average coefficient so far")
-cs.title(ax2, "Averaged over many days, the two separate", 2)
-ax2.legend()
-cs.save(fig, OUT / "signal-and-luck.svg")
-
-fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 3.8 * 2))
-ax1.fill_between(hz.index, hz["luck low"], hz["luck high"], color=cs.GREY, alpha=0.3, label="what luck alone gives (middle 95%)")
-ax1.plot(hz.index, hz["average coefficient"], color=cs.MAROON, marker="o", ms=4, label="the alpha, ranked across the five tickers")
-ax1.axhline(0, color=cs.GREY, lw=0.8)
-ax1.axhline(0.05, color=cs.GREEN, lw=0.8, ls="--", label="_")
-cs.note(ax1, "0.05, the guideline for a good forecaster", (10, 0.05), (0, 16), dot=False)
-ax1.set_ylim(-0.04, 0.075)
-cs.note(ax1, f"1 day: {hz['average coefficient'][1]:+.3f}", (1, hz["average coefficient"][1]), (26, 22))
-ax1.set_xticks(HORIZONS)
-ax1.set_xlabel("Days ahead the return is measured over")
-ax1.set_ylabel("Average coefficient\n(2020 to 2025)")
-cs.title(ax1, "At every horizon the alpha sits inside the band of luck", 1)
-ax1.legend()
-
-x = np.arange(len(yr))
-ax2.bar(x, yr["luck high"] - yr["luck low"], bottom=yr["luck low"], width=0.7, color=cs.GREY, alpha=0.3,
-        label="what luck alone gives in one year (middle 95%)")
-ax2.plot(x, yr["average coefficient"], "o", color=cs.MAROON, ms=6, label="the alpha, next-day return")
-ax2.axhline(0, color=cs.GREY, lw=0.8)
-ax2.set_xticks(x, [str(y) for y in yr.index])
-ax2.set_xlabel("Year")
-ax2.set_ylabel("Average coefficient\nin that year")
-ax2.set_ylim(-0.085, 0.085)
-cs.title(ax2, "One year at a time: no year leaves the band", 2)
-ax2.legend()
-cs.save(fig, OUT / "alpha-and-luck.svg")
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.scatter(W, R, color=cs.GREY, s=14, alpha=0.7, zorder=2, label="one stock on one day")
+slope = cov / W.var(ddof=1)
+xs = np.array([-0.55, 0.55])
+ax.plot(xs, R.mean() + slope * xs, color=cs.MAROON, lw=2, label=f"closest straight line (correlation {minus(f'{year_ic:+.3f}')})")
+ax.scatter(w.loc[d], nxt.loc[d], color=cs.BLUE, s=60, zorder=4, label=f"the three pairs of {day(d)}")
+offsets = {"Tesla": (22, 42), "Google": (8, 62), "Costco": (-8, -74)}
+for name in NAMES.values():
+    cs.note(ax, name, (w.loc[d, name], nxt.loc[d, name]), offsets[name], dot=False)
+ax.set_xlim(-0.58, 0.58)
+ax.set_ylim(R.min() - 1.5, R.max() + 1.5)
+ax.set_xlabel("The stock's weight at the close of the day")
+ax.set_ylabel("The stock's return on the next day (%)")
+cs.title(ax, f"The {W.size} pairs of the year: each weight against the return that followed")
+ax.legend()
+cs.save(fig, OUT / "pairs.svg")
