@@ -1,15 +1,16 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "pandas", "matplotlib"]
+# dependencies = ["numpy", "matplotlib"]
 # ///
-"""Numbers and chart for the post "States and rewards: what you tell the learner decides what it learns".
+"""Numbers and charts for the post "States and rewards: what you tell the learner decides what it learns".
 
-Arithmetic only. Three SPY indicators (Bollinger position, 20-day return, 20-day volatility) are
-cut into quartile bins by hand, one evening's readings become one state label, and the number of
-labels a bin choice creates is compared with the number the 2020-2025 days actually land in.
-Then one day's reward for an agent in cash and one already long, and the ten days of the January
-2023 episode scored four ways under the rule "long after a down day, cash after an up day".
-No agent runs and nothing is learned.
+Three examples of Sutton and Barto (2nd edition):
+- the 5x5 gridworld of Example 3.5 (a task that never ends, discount 0.9) with a constant added
+  to every reward (Exercise 3.15);
+- the 4x4 gridworld of Example 4.1 (episodes, no discount) with a constant added to every reward
+  (Exercise 3.16);
+- the short corridor with switched actions of Example 13.1, where the agent sees the same thing
+  in every square.
 Run:  uv run examples/states-and-rewards-what-the-learner-learns/states_rewards.py
 """
 import sys
@@ -17,151 +18,220 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("states-and-rewards-what-the-learner-learns")
-IND = {"bollinger": "Bollinger position", "ret_20d": "20-day return", "vol_20d": "20-day volatility"}
-EVENING = "2022-12-30"            # the close before day 1 of the January 2023 episode
-START, DAYS = "2023-01-03", 10
-COST, BONUS, GAMMA = 0.10, 0.15, 0.9   # % of the trade; % per trade; discount
+THETA = 1e-10
 
 
 def p(label, value):
-    print(f"{label:<72} {value}")
+    print(f"{label:<70} {value}")
 
 
-# The three indicators as in market_data.features, built here so no day is lost to its targets.
-try:
-    px = md.prices(["SPY"])["SPY"]
-except (OSError, KeyError) as e:
-    sys.exit(f"cannot read the prices file data/prices.csv: {e}")
-f = pd.DataFrame({
-    "bollinger": (px - px.rolling(20).mean()) / (2 * px.rolling(20).std()),
-    "ret_20d": px / px.shift(20) - 1,
-    "vol_20d": px.pct_change().rolling(20).std(),
-}).dropna()
-p("SPY days with all three indicators", f"{len(f)}  ({f.index[0].date()} to {f.index[-1].date()})")
-print()
+def evaluate(states, actions, step, gamma, best=False):
+    """In-place sweeps of the Bellman equation: random policy (mean) or optimal values (max)."""
+    V = {s: 0.0 for s in states}
+    while True:
+        delta = 0.0
+        for s in states:
+            backups = [r + gamma * V.get(s2, 0.0) for s2, r in (step(s, a) for a in actions)]
+            v = max(backups) if best else float(np.mean(backups))
+            delta, V[s] = max(delta, abs(v - V[s])), v
+        if delta < THETA:
+            return V
 
-# --- one evening cut into bins --------------------------------------------------------------
-q = f.quantile([0.25, 0.5, 0.75])
-x = f.loc[EVENING]
-bins = {c: int((x[c] > q[c]).sum()) for c in IND}   # how many thresholds the value is above: 0..3
-print(f"Quartile thresholds over all days, and the readings on {EVENING}")
-for c, name in IND.items():
-    p(f"  {name}: 25/50/75% = {q[c].iloc[0]:.4f} / {q[c].iloc[1]:.4f} / {q[c].iloc[2]:.4f}",
-      f"value {x[c]:.4f} -> bin {bins[c]}")
-b1, b2, b3 = bins.values()
-p("  state label as digits", f"{b1}{b2}{b3}")
-p(f"  state number = {b1} x 16 + {b2} x 4 + {b3}", b1 * 16 + b2 * 4 + b3)
-p(f"  with holdings (cash 0, long 1): long -> 64 + {b1 * 16 + b2 * 4 + b3}", 64 + b1 * 16 + b2 * 4 + b3)
-print()
 
-# --- too few bins: two halves of the Bollinger position -------------------------------------
-med = f["bollinger"].median()
-low = f["bollinger"][f["bollinger"] <= med]
-p("Two bins: lower half of the Bollinger position spans", f"{low.min():.2f} ({low.idxmin().date()}) to {low.max():.2f}")
-print()
+def greedy(states, actions, step, gamma, V):
+    """For each state, the set of actions whose one-step result r + gamma * V(next) is largest."""
+    out = {}
+    for s in states:
+        q = {a: step(s, a)[1] + gamma * V.get(step(s, a)[0], 0.0) for a in actions}
+        out[s] = {a for a in actions if q[a] > max(q.values()) - 1e-9}
+    return out
 
-# --- states possible versus states visited --------------------------------------------------
-rows = []
-for b in (2, 3, 4, 5, 10):
-    lab = sum(pd.qcut(f[c], b, labels=False).astype(int) * b ** (2 - k) for k, c in enumerate(IND))
-    n = lab.value_counts()
-    rows.append((b, b ** 3, len(n), int((n >= 10).sum()), int(n[n < 10].sum()), n.median()))
-print("Bins per indicator, three indicators, quantile bins over all days")
-print(f"  {'bins':>4} {'possible':>8} {'visited':>8} {'>=10 visits':>11} {'days in <10':>11} {'median visits':>13}")
-for r in rows:
-    print(f"  {r[0]:>4} {r[1]:>8} {r[2]:>8} {r[3]:>11} {r[4]:>11} {r[5]:>13.1f}")
-p("Seven features at 10 bins each: possible states", f"{10 ** 7:,}")
-print()
 
-# --- one day, two holdings ------------------------------------------------------------------
-r = 100 * md.daily_returns(px.to_frame())["SPY"]
-i0 = r.index.get_loc(pd.Timestamp(START))
-ret = r.iloc[i0:i0 + DAYS].values
-d1 = ret[0]
-p(f"Day 1 reward, cost {COST}% per trade (rows: holding coming in; cols: go long / go cash)", "")
-p("  in cash", f"go long {d1 - COST:+.2f}   go cash {0:+.2f}")
-p("  already long", f"go long {d1:+.2f}   go cash {-COST:+.2f}")
-print()
+# ============================================================ 5x5 gridworld, Example 3.5 ====
+N5, G5 = 5, 0.9
+A, A2, B, B2 = (0, 1), (4, 1), (0, 3), (2, 3)
+M5 = {"north": (-1, 0), "south": (1, 0), "east": (0, 1), "west": (0, -1)}
+S5 = [(r, c) for r in range(N5) for c in range(N5)]
 
-# --- ten days, four rewards -----------------------------------------------------------------
-prev = r.iloc[i0 - 1:i0 - 1 + DAYS].values      # yesterday's return, the Dyna post's state
-h = (prev <= 0).astype(int)                       # long after a down day, cash after an up day
-h_in = np.r_[0, h[:-1]]                           # holding coming into each day; starts in cash
-trade = np.abs(h - h_in)
-price_change = ret
-account = h * ret + 0.0                           # + 0.0 turns -0.0 into 0.0
-after_cost = account - COST * trade
-realised = np.zeros(DAYS)
-run = 1.0
-for t in range(DAYS):
-    if h[t]:
-        run *= 1 + ret[t] / 100
-    if h_in[t] and not h[t]:                      # the step that sells books the gain
-        realised[t] = 100 * (run - 1)
-        run = 1.0
-print("Ten days of the January 2023 episode, rule: long after a down day, cash after an up day")
-print(f"  {'day':>3} {'holding':>7} {'trade':>5} {'price chg':>9} {'account':>8} {'realised':>8} {'after cost':>10}")
-for t in range(DAYS):
-    print(f"  {t + 1:>3} {'long' if h[t] else 'cash':>7} {'yes' if trade[t] else '':>5} "
-          f"{price_change[t]:>+9.2f} {account[t]:>+8.2f} {realised[t]:>+8.2f} {after_cost[t]:>+10.2f}")
-p("  totals: price change / account / realised / after cost",
-  f"{price_change.sum():+.2f} / {account.sum():+.2f} / {realised.sum():+.2f} / {after_cost.sum():+.2f}")
-p("  trades, days with a zero realised reward", f"{trade.sum()}, {(realised == 0).sum()}")
-p(f"  open position at day 3's loss {ret[2]:+.2f}% booked 10 steps later, discounted at {GAMMA}",
-  f"{GAMMA ** 10 * ret[2]:+.2f}")
-print()
 
-# --- a bonus per trade ----------------------------------------------------------------------
-p(f"Bonus {BONUS}% per trade, cost {COST}%: reward per trade", f"{BONUS - COST:+.2f}")
-p("  ten days, rule above: after cost / with bonus",
-  f"{after_cost.sum():+.2f} / {after_cost.sum() + BONUS * trade.sum():+.2f}")
-p("  trade every day (10 trades): money lost to costs / reward added by the bonus",
-  f"{-COST * 10:+.2f} / {BONUS * 10:+.2f}")
+def grid5(c):
+    def step(s, a):
+        if s == A:
+            return A2, 10.0 + c
+        if s == B:
+            return B2, 5.0 + c
+        r, col = s[0] + M5[a][0], s[1] + M5[a][1]
+        if 0 <= r < N5 and 0 <= col < N5:
+            return (r, col), 0.0 + c
+        return s, -1.0 + c
+    return step
 
-# --- chart ----------------------------------------------------------------------------------
+
+FIG_3_2 = np.array([[3.3, 8.8, 4.4, 5.3, 1.5], [1.5, 3.0, 2.3, 1.9, 0.5], [0.1, 0.7, 0.7, 0.4, -0.4],
+                    [-1.0, -0.4, -0.4, -0.6, -1.2], [-1.9, -1.3, -1.2, -1.4, -2.0]])
+FIG_3_5_A = 24.4
+
+print("== 5x5 gridworld (Example 3.5), a task that never ends, discount 0.9 ==")
+CONT = 1.0
+V0 = evaluate(S5, M5, grid5(0.0), G5)
+Vc = evaluate(S5, M5, grid5(CONT), G5)
+assert all(abs(V0[s] - FIG_3_2[s]) < 0.05 + 1e-9 for s in S5), "values do not match Figure 3.2"
+shift = [Vc[s] - V0[s] for s in S5]
+p("constant added to every reward", f"{CONT:+.0f}")
+p("rewards: ordinary move / edge / leaving A / leaving B", f"{0 + CONT:+.0f} / {-1 + CONT:+.0f} / {10 + CONT:+.0f} / {5 + CONT:+.0f}")
+p("constant / (1 - discount)", f"{CONT / (1 - G5):.2f}")
+p("smallest and largest change of a value, random policy", f"{min(shift):.6f} / {max(shift):.6f}")
+assert max(abs(d - CONT / (1 - G5)) for d in shift) < 1e-6
+for s, nm in ((A, "A"), (B, "B"), ((2, 2), "centre"), ((4, 4), "bottom-right corner")):
+    p(f"random policy, value of {nm}: before / after / change", f"{V0[s]:.2f} / {Vc[s]:.2f} / {Vc[s] - V0[s]:.2f}")
+same_rand = greedy(S5, M5, grid5(0.0), G5, V0) == greedy(S5, M5, grid5(CONT), G5, Vc)
+O0 = evaluate(S5, M5, grid5(0.0), G5, best=True)
+Oc = evaluate(S5, M5, grid5(CONT), G5, best=True)
+assert abs(O0[A] - FIG_3_5_A) < 0.05
+same_opt = greedy(S5, M5, grid5(0.0), G5, O0) == greedy(S5, M5, grid5(CONT), G5, Oc)
+p("optimal value of A: before / after", f"{O0[A]:.1f} / {Oc[A]:.1f}")
+p("greedy actions the same in all 25 states: random values / optimal values", f"{same_rand} / {same_opt}")
+assert same_rand and same_opt
+
+# ============================================================ 4x4 gridworld, Example 4.1 ====
+print("\n== 4x4 gridworld (Example 4.1), episodes, no discount ==")
+M4 = {"up": (-1, 0), "down": (1, 0), "right": (0, 1), "left": (0, -1)}
+S4 = list(range(1, 15))                           # state 0 = both shaded corners = the end
+END = 0
+
+
+def grid4(c):
+    def step(s, a):
+        r, col = divmod(s, 4)
+        r2, c2 = r + M4[a][0], col + M4[a][1]
+        s2 = r2 * 4 + c2 if 0 <= r2 < 4 and 0 <= c2 < 4 else s
+        return (END if s2 in (0, 15) else s2), -1.0 + c
+    return step
+
+
+FIG_4_1 = {1: -14, 2: -20, 3: -22, 4: -14, 5: -18, 6: -20, 7: -20, 8: -20, 9: -20, 10: -18,
+           11: -14, 12: -22, 13: -20, 14: -14}
+CS = (0.0, 1.0, 2.0)
+vals, pols = {}, {}
+for c in CS:
+    V = evaluate(S4, M4, grid4(c), 1.0)
+    vals[c], pols[c] = V, greedy(S4, M4, grid4(c), 1.0, V)
+assert all(abs(vals[0.0][s] - FIG_4_1[s]) < 1e-6 for s in S4), "values do not match Figure 4.1"
+steps_left = {s: -vals[0.0][s] for s in S4}       # book: v is minus the expected number of steps
+for c in CS:
+    assert all(abs(vals[c][s] - (c - 1) * steps_left[s]) < 1e-6 for s in S4)
+for c in CS:
+    print(f"-- constant {c:+.0f}: reward per step {-1 + c:+.0f}")
+    p("  random policy, value of states 1 / 2 / 3", " / ".join(f"{vals[c][s]:+.0f}" for s in (1, 2, 3)))
+    for a in ("left", "right"):
+        s2, r = grid4(c)(1, a)
+        p(f"  state 1, {a}: reward + value of next state ({'end' if s2 == END else s2})",
+          f"{r:+.0f} + {vals[c].get(s2, 0.0):+.0f} = {r + vals[c].get(s2, 0.0):+.0f}")
+    p("  greedy actions in state 1", sorted(pols[c][1]))
+    p("  states where some greedy action reaches the end", sorted(s for s in S4 if any(grid4(c)(s, a)[0] == END for a in pols[c][s])))
+p("expected steps to the end from states 1 / 2 / 3", " / ".join(f"{steps_left[s]:.0f}" for s in (1, 2, 3)))
+# +1 per step: no greedy action enters the end, so an agent that follows them never finishes
+assert not any(grid4(2.0)(s, a)[0] == END for s in S4 for a in pols[2.0][s])
+# 0 per step: every action is greedy everywhere
+assert all(pols[1.0][s] == set(M4) for s in S4)
+# -1 per step: from Figure 4.1, the greedy policy is optimal; from state 1 it goes left
+assert pols[0.0][1] == {"left"}
+s, path = 1, [1]
+for _ in range(6):
+    s = grid4(2.0)(s, sorted(pols[2.0][s])[0])[0]
+    path.append(s)
+p("+1 per step, following the first greedy action from state 1", " -> ".join(map(str, path)))
+
+# ============================================================ short corridor, Example 13.1 ====
+print("\n== short corridor with switched actions (Example 13.1), reward -1 per step ==")
+
+
+def corridor_value(pr):
+    """Start-state value when the agent goes right with probability pr in every square (linear solve)."""
+    # squares 0, 1, 2 then the goal; left in square 0 stays; in square 1 the actions are switched
+    Pm = np.array([[1 - pr, pr, 0.0], [pr, 0.0, 1 - pr], [0.0, 1 - pr, 0.0]])
+    return np.linalg.solve(np.eye(3) - Pm, -np.ones(3))[0]
+
+
+p("square sees: right, left, right (the agent knows its square)", "3 steps, value -3")
+for pr, nm in ((0.95, "epsilon-greedy right (0.1): right with probability 0.95"),
+               (0.05, "epsilon-greedy left (0.1): right with probability 0.05"),
+               (0.5, "right with probability 0.5")):
+    p(f"value of the start, {nm}", f"{corridor_value(pr):.1f}")
+grid = np.linspace(0.01, 0.99, 9801)
+values = np.array([corridor_value(x) for x in grid])
+best = grid[values.argmax()]
+p("best probability of right / value of the start there", f"{best:.3f} / {values.max():.3f}")
+p("same, rounded as in the book", f"{best:.2f} / {values.max():.1f}")
+p("expected steps at the best probability", f"{-values.max():.2f}")
+p("value of the start, right with probability exactly 0.59", f"{corridor_value(0.59):.2f}")
+assert abs(best - 0.59) < 0.01 and abs(values.max() + 11.6) < 0.1       # the book: about 0.59, about -11.6
+assert abs(corridor_value(0.95) + 44) < 1 and abs(corridor_value(0.05) + 82) < 1
+# one fixed action in every square: the agent never reaches the goal
+for a in ("right", "left"):
+    pos = 0
+    for _ in range(1000):
+        move = 1 if a == "right" else -1
+        pos = max(0, pos - move if pos == 1 else pos + move)
+        if pos == 3:
+            break
+    p(f"always {a}: reaches the goal within 1,000 steps / square after them", f"{pos == 3} / {pos + 1}")
+    assert pos != 3
+# the agent that knows its square: right, then left (which moves right), then right: 3 steps
+pos, steps = 0, 0
+for a in ("right", "left", "right"):
+    move = 1 if a == "right" else -1
+    pos += -move if pos == 1 else move
+    steps += 1
+assert pos == 3 and steps == 3
+
+# ============================================================ charts ====
 cs.apply()
-fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 3.8 * 2))
-ax1.plot(f.index, f["bollinger"], color=cs.GREY, lw=0.8, label="SPY's Bollinger position")
-for i, k in enumerate(q.index):
-    ax1.axhline(q["bollinger"][k], color=cs.BLUE, lw=1.2, ls="--",
-                label="quartile thresholds, the bin edges" if i == 0 else f"_q{k}")
-ax1.plot([pd.Timestamp(EVENING)], [x["bollinger"]], "o", color=cs.MAROON, ms=6,
-         label=f"{EVENING}, bin {bins['bollinger']}")
-ax1.set_xlabel("Trading day (2020 to 2025)")
-ax1.set_ylabel("Bollinger position (bands at -1 and +1)")
-cs.title(ax1, "One indicator cut into four bins at its quartiles", 1)
-# the sell-off low the text names, which shares a two-bin label with a quiet close
-low_day = f["bollinger"].idxmin()
-cs.note(ax1, f"{low_day.date()}: " + f"{f['bollinger'].min():.2f}".replace("-", "\u2212"),
-        (low_day, f["bollinger"].min()), (-24, 4))
-ax1.legend()
 
-bs = [row[0] for row in rows]
-ax2.plot(bs, [row[1] for row in rows], color=cs.GREY, marker="o", label="states the bins create")
-ax2.plot(bs, [row[2] for row in rows], color=cs.BLUE, marker="o", label="states at least one day lands in")
-ax2.plot(bs, [row[3] for row in rows], color=cs.MAROON, marker="o", label="states with ten days or more")
-ax2.set_yscale("log")
-ax2.set_xticks(bs)
-ax2.set_xlabel("Bins per indicator (three indicators)")
-ax2.set_ylabel("Number of states (log scale)")
-cs.title(ax2, "More bins create states faster than the days can fill them", 2)
-# the ten-bin counts the text quotes, and the five-bin peak of well-visited states
-top = rows[-1]
-cs.note(ax2, f"{top[1]:,} created", (top[0], top[1]), (-16, 4))
-cs.note(ax2, f"{top[2]:,} visited", (top[0], top[2]), (-16, -24))
-cs.note(ax2, f"{top[3]:,} with ten days or more", (top[0], top[3]), (-16, -10))
-ax2.set_ylim(bottom=4)
-peak = max(rows, key=lambda row: row[3])
-cs.note(ax2, f"{peak[3]} at {peak[0]} bins", (peak[0], peak[3]), (0, -22))
-ax2.legend()
-try:
-    cs.save(fig, OUT / "states_rewards.svg")
-except OSError as e:
-    sys.exit(f"cannot write the chart: {e}")
+# Figure 1: the 4x4 grid at +1 per step, values and greedy arrows
+fig, ax = plt.subplots(figsize=(5.2, 5.2))
+V2 = vals[2.0]
+arrow = {"up": (0, 0.28), "down": (0, -0.28), "right": (0.28, 0), "left": (-0.28, 0)}
+for cell in range(16):
+    r, col = divmod(cell, 4)
+    end = cell in (0, 15)
+    ax.add_patch(plt.Rectangle((col, 3 - r), 1, 1, facecolor=cs.GREY if end else "none",
+                               alpha=0.35 if end else 1, edgecolor=cs.INK, lw=0.8))
+    if end:
+        ax.text(col + 0.5, 3 - r + 0.5, "end", ha="center", va="center", fontsize=10)
+        continue
+    ax.text(col + 0.08, 3 - r + 0.92, str(cell), fontsize=8, va="top")
+    ax.text(col + 0.5, 3 - r + 0.18, f"+{V2[cell]:.0f}", ha="center", fontsize=10, color=cs.BLUE)
+    for a in pols[2.0][cell]:
+        dx, dy = arrow[a]
+        ax.annotate("", (col + 0.5 + dx, 3 - r + 0.55 + dy), (col + 0.5, 3 - r + 0.55),
+                    arrowprops={"arrowstyle": "-|>", "color": cs.MAROON, "lw": 1.6})
+ax.set_xlim(0, 4)
+ax.set_ylim(0, 4)
+ax.set_aspect("equal")
+ax.axis("off")
+cs.title(ax, "Reward +1 per step: values and greedy actions")
+cs.save(fig, OUT / "plus-one-grid.svg")
+
+# Figure 2: corridor, value of the start against the probability of right
+fig, ax = plt.subplots(figsize=(8, 4.2))
+show = (grid >= 0.05) & (grid <= 0.95)
+ax.plot(grid[show], values[show], color=cs.MAROON, lw=2, label="agent that sees the same thing in every square")
+ax.axhline(-3, color=cs.BLUE, lw=1.5, ls="--", label="agent that knows its square")
+cs.note(ax, f"best: right with probability {best:.2f}, value {values.max():.2f}".replace("-", "−"),
+        (best, values.max()), (-40, -60))
+cs.note(ax, f"right with probability 0.95: {corridor_value(0.95):.1f}".replace("-", "−"),
+        (0.95, corridor_value(0.95)), (-150, -20))
+cs.note(ax, f"right with probability 0.05: {corridor_value(0.05):.1f}".replace("-", "−"),
+        (0.05, corridor_value(0.05)), (20, 0))
+ax.set_xlabel("Probability of choosing right (the same in every square)")
+ax.set_ylabel("Value of the start square (minus the expected steps)")
+ax.set_ylim(-90, 0)
+cs.title(ax, "Short corridor: value of the start square against the probability of right")
+ax.legend()
+cs.save(fig, OUT / "corridor.svg")
