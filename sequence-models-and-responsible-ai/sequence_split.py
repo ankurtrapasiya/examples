@@ -1,201 +1,141 @@
 # /// script
-# requires-python = ">=3.11"
-# dependencies = ["numpy", "pandas", "scikit-learn", "matplotlib"]
+# requires-python = ">=3.12"
+# dependencies = ["numpy==2.5.4", "pandas==3.0.6", "matplotlib==3.11.2", "scikit-learn==1.9.1"]
 # ///
-"""Numbers and chart for the post "Sequence models and responsible AI".
+"""Numbers and charts for the post "Sequence models and responsible AI".
 
-Input: a window of the last 20 daily moves (absolute daily return, %) for one ticker, newest
-first, the "flattened" sequence of ISLP section 10.5.2. Target: next month's volatility, the
-standard deviation of the next 20 daily returns (% a year). Five tickers, 2020 to October 2025.
-The script shows
-  (1) a shuffled split against a time-ordered split, scored on exactly the same test rows,
-      for a linear model and a random forest, on two inputs (the seven summary features of
-      market_data.FEATURES, and the raw 20-day window), with and without a 20-day gap;
-  (2) that the order inside the window carries information: the same models with each row's
-      window shuffled, so they see the same 20 numbers but not which day each came from;
-  (3) the linear model's weight on each day of the window;
-  (4) who the error falls on: the test miss for each ticker, and month by month.
+One company: Nvidia (NVDA). Each row is one trading day. Its features are a window of the last
+three daily returns (that day, lag 1, lag 2) and its label is the next trading day's return, all
+in percent to two decimals. The model is scikit-learn's LinearRegression on the window, an
+autoregressive model of order 3. It is scored with a date split and with a shuffled split, each
+beside the average guess on the same test rows.
+Prices: one year of closes, adjusted for dividends, to 27 November 2026, the last trading day
+before the post's date, downloaded once from Yahoo Finance by examples/fetch_recent.py and kept
+in prices.csv next to this file, so the numbers never move.
 Run:  uv run examples/sequence-models-and-responsible-ai/sequence_split.py
 """
-import sys
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
+import sklearn
 from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import train_test_split
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
-
-OUT = cs.out_dir("sequence-models-and-responsible-ai")
-A = md.ANNUALISE
-L = 20                      # window length, trading days
-H = 20                      # target horizon, trading days
-TEST_FROM = "2024-01-01"
-LAGS = [f"lag_{k}" for k in range(L)]   # lag_0 = today's move, lag_19 = 19 days ago
+FEATURES = ["ret", "lag1", "lag2"]
 
 
-def rmse(y, p):
-    return float(np.sqrt(np.mean((np.asarray(y) - np.asarray(p)) ** 2)))
+def p(label, value):
+    print(f"{label:<70} {value}")
 
 
-def show(label, value):
-    print(f"{label:<66} {value}")
+def mse(y, pred):
+    return float(((y - pred) ** 2).mean())
 
 
-# --- data: one row per ticker and day -------------------------------------------------------------
-try:
-    feats = md.features()                            # the seven summary features and the target
-except (OSError, KeyError) as e:
-    sys.exit(f"cannot read the prices file data/prices.csv: {e}")
-px = md.prices()
-frames = []
-for t in px.columns:
-    r = px[t].pct_change()
-    d = pd.DataFrame({f"lag_{k}": r.abs().shift(k) * 100 for k in range(L)})
-    d["ticker"] = t
-    frames.append(d.dropna())
-lags = pd.concat(frames).set_index("ticker", append=True)
-df = feats.join(lags, how="inner").reset_index(level="ticker")
-dates = df.index
-y = df["next_vol"].to_numpy() * A                    # std of the next 20 daily returns, % a year
-INPUTS = {"seven features": df[md.FEATURES].to_numpy(), "20-day window": df[LAGS].to_numpy()}
-X = INPUTS["20-day window"]
-show("rows (ticker-days)", f"{len(df)}  ({dates.min().date()} to {dates.max().date()})")
-ac = np.mean([df.loc[df.ticker == t, "next_vol"].autocorr(1) for t in px.columns])
-show("correlation of a day's target with the next day's (mean of five tickers)", f"{ac:.3f}")
+day = lambda d: f"{d.day} {d:%b}"
 
+# Prices to the cent, as the post's table shows them; returns in percent to two decimals.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True)["NVDA"].round(2)
+ret = ((px / px.shift(1) - 1) * 100).round(2)
+rows = pd.DataFrame({"close": px, "ret": ret, "lag1": ret.shift(1), "lag2": ret.shift(2), "label": ret.shift(-1)})
+data = rows.dropna()                       # every row with a full window and a label
+last = rows.index[-1]                      # 27 November: a full window, no label yet
+p("sklearn version", sklearn.__version__)
 
-def linear():
-    return LinearRegression()
+# ------------------------------------------------------------ the table ----
+print("== Table 1: the last ten rows, the window and the label ==")
+p("closes before the table (10, 11, 12 Nov), for the first returns and lags",
+  " / ".join(f"{c:.2f}" for c in px.iloc[-13:-10]))
+table = rows.tail(10)
+for d, r in table.iterrows():
+    p(f"{day(d)}: close / return / lag 1 / lag 2 / next day",
+      f"{r.close:.2f} / {r.ret:+.2f} / {r.lag1:+.2f} / {r.lag2:+.2f} / {r.label:+.2f}")
+d = table.index[-1]
+prev = table.index[-2]
+p(f"{day(d)}: close / close before / return", f"{px[d]:.2f} / {px[prev]:.2f} / {(px[d] / px[prev] - 1) * 100:+.2f}%")
 
+# One return, four places: the label of the day before, then the window of three rows.
+one = rows.index[-4]                       # 23 November
+pos = rows.index.get_loc(one)
+p(f"{day(one)}: its return", f"{rows.ret[one]:+.2f}")
+p(f"  label of {day(rows.index[pos - 1])}", f"{rows.label.iloc[pos - 1]:+.2f}")
+p(f"  return of {day(rows.index[pos])} / lag 1 of {day(rows.index[pos + 1])} / lag 2 of {day(rows.index[pos + 2])}",
+  f"{rows.ret.iloc[pos]:+.2f} / {rows.lag1.iloc[pos + 1]:+.2f} / {rows.lag2.iloc[pos + 2]:+.2f}")
+assert rows.label.iloc[pos - 1] == rows.ret.iloc[pos] == rows.lag1.iloc[pos + 1] == rows.lag2.iloc[pos + 2]
+# the same holds on every row of the year: next row's return is this row's label
+assert (data.label.iloc[:-1].values == data.ret.iloc[1:].values).all()
+p("rows with a window and a label / first / last",
+  f"{len(data)} / {day(data.index[0])} {data.index[0].year} / {day(data.index[-1])} {data.index[-1].year}")
 
-def forest():
-    return RandomForestRegressor(n_estimators=200, min_samples_leaf=5, n_jobs=-1, random_state=0)
+# ------------------------------------------------------------ the date split ----
+print("\n== date split: train on the first two thirds, test on the last third ==")
+X, y = data[FEATURES], data.label
+Xa, Xb, ya, yb = train_test_split(X, y, test_size=1 / 3, shuffle=False)
+p("training rows / first / last", f"{len(ya)} / {ya.index[0]:%d %b %Y} / {ya.index[-1]:%d %b %Y}")
+p("test rows / first / last", f"{len(yb)} / {yb.index[0]:%d %b %Y} / {yb.index[-1]:%d %b %Y}")
+ar = LinearRegression().fit(Xa, ya)
+b0, b = round(float(ar.intercept_), 3), np.round(ar.coef_, 3)
+p("intercept / weights on return, lag 1, lag 2 (three decimals)", f"{b0:+.3f} / {b[0]:+.3f} {b[1]:+.3f} {b[2]:+.3f}")
 
+# The prediction for the day after 27 November, by hand from the rounded weights.
+w = rows.loc[last, FEATURES].astype(float).values
+terms = b * w
+p(f"{day(last)}: window (return, lag 1, lag 2)", f"{w[0]:+.2f} {w[1]:+.2f} {w[2]:+.2f}")
+p(f"{day(last)}: weight x value, three terms", " ".join(f"{t:+.3f}" for t in terms))
+p(f"{day(last)}: sum of the three terms", f"{terms.sum():+.3f}")
+p(f"{day(last)}: prediction = intercept + sum", f"{b0 + terms.sum():+.3f}")
+p(f"{day(last)}: the library's prediction (unrounded weights)", f"{ar.predict(rows.loc[[last], FEATURES])[0]:+.3f}")
+p("average guess on the date split: mean label of the training rows", f"{ya.mean():+.3f}")
 
-MODELS = {"linear": linear, "forest": forest}
+mse_ar_date, mse_avg_date = mse(yb, ar.predict(Xb)), mse(yb, ya.mean())
+p("date split: MSE window model / average guess", f"{mse_ar_date:.2f} / {mse_avg_date:.2f}")
+# no test row's label sits in a training row: training rows all come first
+leaked_date = sum(data.index.get_loc(t) + k < len(data) and data.index[data.index.get_loc(t) + k] in ya.index
+                  for t in yb.index for k in (1, 2, 3))
+# the two test rows whose labels are the year's largest moves, 19 and 20 November
+big = data.label.abs().nlargest(2).index
+sq = (yb - ar.predict(Xb)) ** 2
+p("date split: rows with the two largest labels", ", ".join(f"{day(t)} ({data.label[t]:+.2f})" for t in big))
+p("date split: their share of the window model's squared misses", f"{sq[big].sum() / sq.sum():.0%}")
+p("date split: MSE window model / average guess without those two rows",
+  f"{mse(yb.drop(big), ar.predict(Xb.drop(big))):.2f} / {mse(yb.drop(big), ya.mean()):.2f}")
+p("date split: test labels that appear as a feature of a training row", leaked_date)
+assert leaked_date == 0
 
-# --- 1. shuffled against time-ordered, on the same test rows ---------------------------------------
-rng = np.random.default_rng(0)
-held = rng.random(len(df)) < 0.2                     # a random 20% of all rows is held out
-late = dates >= TEST_FROM
-test = held & late                                   # score only the held-out rows in 2024-25
-show("held-out rows in 2024 to Oct 2025 (the test rows)", int(test.sum()))
-train_dates = np.sort(dates[~late].unique())
-gap_start = train_dates[-H]                          # the last 20 training days' targets reach into 2024
-splits = {
-    "shuffled": ~held,                               # the other 80%, from every year
-    "time-ordered": ~late,                           # 2020 to 2023 only
-    "time-ordered, 20-day gap": dates < gap_start,
-}
-for name, tr in splits.items():
-    show(f"  {name}: training rows", int(tr.sum()))
-show("baseline: guess the 2020-2023 average", f"{rmse(y[test], np.full(test.sum(), y[~late].mean())):.2f}")
-print()
-for iname, Xi in INPUTS.items():
-    for mname, make in MODELS.items():
-        row = []
-        for sname, tr in splits.items():
-            row.append(rmse(y[test], make().fit(Xi[tr], y[tr]).predict(Xi[test])))
-        show(f"{iname:<15} {mname:<7} shuffled, time-ordered, with gap", ", ".join(f"{v:.2f}" for v in row))
-print()
+# ------------------------------------------------------------ the shuffled split ----
+print("\n== shuffled split: train_test_split default shuffle=True, random_state=0 ==")
+Xs, Xt, ys, yt = train_test_split(X, y, test_size=1 / 3, random_state=0)
+p("training rows / test rows", f"{len(ys)} / {len(yt)}")
+train_pos = set(data.index.get_indexer(ys.index))
+in_train = lambda t: [data.index.get_loc(t) + k in train_pos for k in (1, 2, 3)]
+seen = [any(in_train(t)) for t in yt.index]
+p("test rows whose label is a feature of at least one training row", f"{sum(seen)} of {len(yt)} ({sum(seen) / len(yt):.0%})")
+later = sum(ys.index.max() > t for t in yt.index)
+p("test rows with a training row dated after them", f"{later} of {len(yt)}")
+p("shuffled split: rows with the two largest labels are training rows", all(t in ys.index for t in big))
+# a test row of Table 1 whose label sits in a training row, with the rows that hold it
+for t in yt.index.intersection(rows.index[-10:]).sort_values():
+    k = data.index.get_loc(t)
+    holders = [day(data.index[k + j]) for j in (1, 2, 3) if k + j in train_pos]
+    p(f"shuffled split: Table 1 test row {day(t)} (label {data.label[t]:+.2f}) sits in training rows", ", ".join(holders) or "none")
+ar_s = LinearRegression().fit(Xs, ys)
+mse_ar_shuf, mse_avg_shuf = mse(yt, ar_s.predict(Xt)), mse(yt, ys.mean())
+p("shuffled split: MSE window model / average guess", f"{mse_ar_shuf:.2f} / {mse_avg_shuf:.2f}")
+# Refit on the training rows that hold no test label at all, same 82 test rows.
+test_pos = set(data.index.get_indexer(yt.index))
+clean = [t for t in ys.index if not any(data.index.get_loc(t) - k in test_pos for k in (1, 2, 3))]
+ar_c = LinearRegression().fit(Xs.loc[clean], ys.loc[clean])
+p("shuffled split: training rows that hold no test label", f"{len(clean)} of {len(ys)}")
+p("shuffled split: MSE window model trained on those rows only, same 82 test rows",
+  f"{mse(yt, ar_c.predict(Xt)):.2f} (beside {mse_ar_shuf:.2f} with all {len(ys)})")
+bs = np.round(ar_s.coef_, 3)
+p("shuffled split: intercept / weights", f"{ar_s.intercept_:+.3f} / {bs[0]:+.3f} {bs[1]:+.3f} {bs[2]:+.3f}")
 
-# the same comparison for five different random hold-outs
-for iname, Xi in INPUTS.items():
-    for mname, make in MODELS.items():
-        diff = []
-        for seed in range(5):
-            h = np.random.default_rng(seed).random(len(df)) < 0.2
-            te = h & late
-            a = rmse(y[te], make().fit(Xi[~h], y[~h]).predict(Xi[te]))
-            b = rmse(y[te], make().fit(Xi[~late], y[~late]).predict(Xi[te]))
-            diff.append(b - a)
-        show(f"{iname:<15} {mname:<7} five hold-outs: time-ordered minus shuffled",
-             f"{min(diff):.2f} to {max(diff):.2f}")
-print()
-
-# why the two inputs leak so differently: is yesterday's row close to today's?
-for iname, Xi in INPUTS.items():
-    Z = (Xi - Xi.mean(0)) / Xi.std(0)                # each column on the same scale
-    nb, rd = [], []
-    for t in px.columns:
-        Zt = Z[(df.ticker == t).to_numpy()]
-        nb.append(np.linalg.norm(Zt[1:] - Zt[:-1], axis=1))
-        j = np.random.default_rng(2).permutation(len(Zt))
-        rd.append(np.linalg.norm(Zt - Zt[j], axis=1))
-    show(f"{iname:<15} distance to the day before, as a share of distance to a random day",
-         f"{np.median(np.concatenate(nb)) / np.median(np.concatenate(rd)) * 100:.0f}%")
-print()
-
-# --- 2. does the order inside the window matter? ----------------------------------------------------
-perm_rng = np.random.default_rng(1)
-Xp = np.array([row[perm_rng.permutation(L)] for row in X])   # same 20 numbers, order destroyed
-for mname, make in MODELS.items():
-    a = rmse(y[late], make().fit(X[~late], y[~late]).predict(X[late]))
-    b = rmse(y[late], make().fit(Xp[~late], y[~late]).predict(Xp[late]))
-    show(f"{mname:<7} test 2024-25, window in order", f"{a:.2f}")
-    show(f"{mname:<7} test 2024-25, window shuffled inside each row", f"{b:.2f}")
-eq = LinearRegression().fit(X[~late].mean(axis=1, keepdims=True), y[~late])
-show("linear  test 2024-25, one input: the plain average of the 20 moves",
-     f"{rmse(y[late], eq.predict(X[late].mean(axis=1, keepdims=True))):.2f}")
-print()
-
-# --- 3. the linear model's weight on each day --------------------------------------------------------
-lin = LinearRegression().fit(X[~late], y[~late])
-w = lin.coef_
-show("linear weights, today and 1, 2, 5, 10, 19 days ago",
-     ", ".join(f"{w[k]:.2f}" for k in (0, 1, 2, 5, 10, 19)))
-show("linear: share of total weight on the newest 5 days", f"{w[:5].sum() / w.sum() * 100:.1f}%")
-show("linear intercept", f"{lin.intercept_:.2f}")
-print()
-
-# --- 4. who the error falls on ------------------------------------------------------------------------
-p_lin = lin.predict(X[late])
-yt, tk, dt = y[late], df["ticker"].to_numpy()[late], dates[late]
-show("linear  test miss, all five tickers together", f"{rmse(yt, p_lin):.2f}")
-show("linear  training miss, 2020-2023", f"{rmse(y[~late], lin.predict(X[~late])):.2f}")
-for t in px.columns:
-    k = tk == t
-    e = rmse(yt[k], p_lin[k])
-    show(f"  {t}: test miss, average actual volatility, miss as % of it",
-         f"{e:.2f}, {yt[k].mean():.1f}, {e / yt[k].mean() * 100:.0f}%")
-months = pd.DataFrame({"m": dt.to_period("M"), "e2": (yt - p_lin) ** 2})
-monthly = np.sqrt(months.groupby("m")["e2"].mean())
-worst = monthly.idxmax()
-show("linear  worst test month, its miss", f"{worst}, {monthly.max():.2f}")
-show("linear  months whose miss is above the training miss",
-     f"{int((monthly > rmse(y[~late], lin.predict(X[~late]))).sum())} of {len(monthly)}")
-show("linear  median monthly miss", f"{monthly.median():.2f}")
-
-# --- chart ---------------------------------------------------------------------------------------------
-cs.apply()
-fig, (a1, a2) = plt.subplots(2, 1, figsize=(8, 7.6))
-a1.bar(np.arange(L), w, color=cs.MAROON, label="weight the linear model gives each day")
-a1.axhline(w.mean(), color=cs.GREY, ls="--", lw=1, label="the same total, spread evenly")
-a1.set_xlabel("Days before today (0 = today)")
-a1.set_ylabel("Weight (points of volatility per 1% move)")
-a1.set_xticks(range(0, L, 2))
-# the three weights the text quotes: today, yesterday, ten days ago
-cs.note(a1, f"today: {w[0]:.2f}", (0, w[0]), (14, 10))
-cs.note(a1, f"yesterday: {w[1]:.2f}", (1, w[1]), (18, -2))
-cs.note(a1, f"ten days ago: {w[10]:.2f}", (10, w[10]), (10, 26))
-a1.legend()
-cs.title(a1, "The newest days in the window get the most weight", 1)
-train_miss = rmse(y[~late], lin.predict(X[~late]))
-x_m = monthly.index.to_timestamp()
-a2.plot(x_m, monthly.to_numpy(), color=cs.MAROON, marker="o", label="typical miss, each test month")
-a2.axhline(train_miss, color=cs.BLUE, ls="--", lw=1, label="typical miss on the training years")
-a2.set_xlabel("Test month")
-a2.set_ylabel("Typical miss (points of % a year)")
-a2.set_ylim(0, monthly.max() * 1.12)
-# the two months the text names, the worst and the one after it
-for m, dx in ((worst, -14), (worst + 1, 14)):
-    cs.note(a2, f"{m:%B %Y}: {monthly[m]:.2f}", (m.to_timestamp(), monthly[m]), (dx, 6))
-a2.legend()
-cs.title(a2, "One average hides the months the model gets badly wrong", 2)
-cs.save(fig, OUT / "sequence_split.svg")
-print("chart:", OUT / "sequence_split.svg")
+# ------------------------------------------------------------ order inside the window ----
+print("\n== order: the window model with its three columns in another order ==")
+perm = ["lag2", "ret", "lag1"]
+ar_p = LinearRegression().fit(Xa[perm], ya)
+same = np.allclose(ar_p.predict(Xb[perm]), ar.predict(Xb))
+p("same predictions on every test row after reordering the columns", same)
+assert same
