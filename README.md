@@ -62,7 +62,6 @@ Or with plain Python 3.12: `pip install -r requirements.txt`, then `python run.p
 | [Every feature has a timestamp: leakage](https://ankurtrapasiya.com/posts/every-feature-has-a-timestamp/) | [`every-feature-has-a-timestamp/leakage.py`](every-feature-has-a-timestamp/leakage.py) |
 | [Expected value: what a risky choice is worth on average](https://ankurtrapasiya.com/posts/expected-value/) | [`expected-value/expected_value.py`](expected-value/expected_value.py) |
 | [Linear regression: a prediction is a weighted sum](https://ankurtrapasiya.com/posts/linear-regression/) | [`linear-regression/linear_regression.py`](linear-regression/linear_regression.py) |
-| [Machine learning for quantitative finance in ten ideas](https://ankurtrapasiya.com/posts/machine-learning-in-ten-ideas/) | [`machine-learning-in-ten-ideas/ten_ideas.py`](machine-learning-in-ten-ideas/ten_ideas.py) |
 | [Mean and standard deviation: return and risk in two numbers](https://ankurtrapasiya.com/posts/mean-and-standard-deviation/) | [`mean-and-standard-deviation/mean_std.py`](mean-and-standard-deviation/mean_std.py) |
 | [Nearest neighbours: predict what similar past cases did](https://ankurtrapasiya.com/posts/nearest-neighbours/) | [`nearest-neighbours/knn.py`](nearest-neighbours/knn.py) |
 | [Portfolio optimisation: choosing the weights](https://ankurtrapasiya.com/posts/portfolio-optimisation/) | [`portfolio-optimisation/random_portfolios.py`](portfolio-optimisation/random_portfolios.py) |
