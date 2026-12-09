@@ -125,6 +125,26 @@ p("year: sum of weight x next return / (pairs - 1) = covariance", f"{alpha.sum()
 # a correlation is the covariance over two standard deviations, so it has the covariance's sign
 assert abs(W.mean()) < 1e-12 and abs(cov - alpha.sum() / (W.size - 1)) < 1e-12 and abs(cov / (W.std(ddof=1) * R.std(ddof=1)) - year_ic) < 1e-12
 assert round(round(alpha.sum(), 2) / (W.size - 1), 4) == round(cov, 4)
+sw, sr = W.std(ddof=1), R.std(ddof=1)
+p("year: standard deviation of the weights / of the next returns (%)", f"{sw:.4f} / {sr:.4f}")
+p("year: covariance / (sd of weights x sd of returns) = coefficient", f"{cov:+.4f} / ({sw:.4f} x {sr:.4f}) = {cov / (sw * sr):+.4f}")
+assert round(round(cov, 4) / (round(sw, 4) * round(sr, 4)), 3) == round(year_ic, 3)
+
+# The coefficient of 26 October by hand, from the digits the post shows: weights to 3 decimals, returns to 2.
+print(f"\n== {day(d)}: its three pairs worked by hand ==")
+w3, r2 = w.loc[d].round(3), nxt.loc[d]
+dev = (r2 - r2.mean()).round(2)
+p(f"{day(n)}: mean return / deviations from it (%)", f"{r2.mean():+.2f} / {three(dev, '+.2f')}")
+pr = (w3 * dev).round(3)
+p("weight x deviation / added up", f"{three(pr, '+.3f')} / {pr.sum():+.3f}")
+c3 = pr.sum() / 2
+s_w, s_r = (w3 ** 2).sum() / 2, (dev ** 2).sum() / 2
+p("covariance = sum / 2", f"{c3:+.4f}")
+p("sum of weights squared / sum of deviations squared", f"{(w3 ** 2).sum():.4f} / {(dev ** 2).sum():.4f}")
+p("standard deviation of the weights / of the returns", f"{s_w ** 0.5:.3f} / {s_r ** 0.5:.3f}")
+p("coefficient = covariance / (product of the two)", f"{round(c3, 4) / (round(s_w ** 0.5, 3) * round(s_r ** 0.5, 3)):+.3f}")
+assert round(pr.sum(), 3) == round((w3 * r2).sum(), 3)   # mean weight is zero: deviation or raw return gives the same sum
+assert round(round(c3, 4) / (round(s_w ** 0.5, 3) * round(s_r ** 0.5, 3)), 2) == round(one[d], 2)
 
 half = len(alpha) // 2
 print("\n== the same test on parts of the year: days / pairs / information coefficient / sum of the alpha's returns (%) ==")
