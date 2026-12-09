@@ -71,7 +71,7 @@ Or with plain Python 3.12: `pip install -r requirements.txt`, then `python run.p
 | [Regression vs classification: predicting a number or a class](https://ankurtrapasiya.com/posts/regression-vs-classification/) | [`regression-vs-classification/two_questions.py`](regression-vs-classification/two_questions.py) |
 | [Returns compound: multiply, never add](https://ankurtrapasiya.com/posts/returns-compound/) | [`returns-compound/returns.py`](returns-compound/returns.py) |
 | [Sharpe, Sortino and information ratio: return per unit of risk](https://ankurtrapasiya.com/posts/sharpe-sortino-information-ratio/) | [`sharpe-sortino-information-ratio/ratios.py`](sharpe-sortino-information-ratio/ratios.py) |
-| [Building models with scikit-learn](https://ankurtrapasiya.com/posts/building-models-with-scikit-learn/) | [`scikit-learn/stress_month.py`](scikit-learn/stress_month.py) |
+| [Building models with scikit-learn](https://ankurtrapasiya.com/posts/building-models-with-scikit-learn/) | [`scikit-learn/up_in_five_days.py`](scikit-learn/up_in_five_days.py) |
 | [Scoring a model: a number means nothing without a split, a metric and a baseline](https://ankurtrapasiya.com/posts/scoring-a-model/) | [`scoring-a-model/scoring.py`](scoring-a-model/scoring.py) |
 | [Value is an estimate: discounting, growth and the margin of safety](https://ankurtrapasiya.com/posts/value-is-an-estimate/) | [`value-is-an-estimate/valuation.py`](value-is-an-estimate/valuation.py) |
 | [What a trade really costs](https://ankurtrapasiya.com/posts/what-a-trade-costs/) | [`what-a-trade-costs/costs.py`](what-a-trade-costs/costs.py) |

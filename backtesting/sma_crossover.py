@@ -1,80 +1,109 @@
 # /// script
 # requires-python = ">=3.11,<3.13"
-# dependencies = ["numpy", "pandas", "matplotlib", "backtesting", "vectorbt"]
+# dependencies = ["numpy==2.5.5", "pandas==3.1.2", "matplotlib", "backtesting==0.6.6"]
 # ///
-"""Numbers and chart for the post "Backtesting in Python".
+"""Numbers and charts for the post "Backtesting in Python".
 
+One company: Costco (COST). Prices: one year of adjusted closes to 14 October 2026, the last
+trading day before the post's date, downloaded once from Yahoo Finance by
+examples/fetch_recent.py and kept in prices.csv next to this file, so the numbers never move.
+One rule throughout: hold Costco when its 10-day average close is above its 50-day average,
+hold cash otherwise. Three experiments:
+  1. the rule by hand in pandas, with and without a one-day lag (look-ahead);
+  2. the same rule in backtesting.py, which fills a day later (fill timing);
+  3. 300 fast/slow pairs chosen on the first months and checked on the later ones (over-fitting).
 Run:  uv run examples/backtesting/sma_crossover.py
-
-One strategy throughout: buy SPY when its fast moving average crosses above the slow one,
-sell when it crosses back below. Three experiments:
-  1. the strategy by hand in pandas (vectorised), with and without a one-day lag, to show
-     look-ahead bias;
-  2. the same strategy in backtesting.py (event-driven), with a commission;
-  3. a parameter sweep in vectorbt on 2020-2023, best pair applied to 2024-2025, to show
-     over-fitting.
 """
+import itertools
 import sys
 from pathlib import Path
 
+import backtesting
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import vectorbt as vbt
 from backtesting import Backtest, Strategy
 from backtesting.lib import crossover
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("backtesting")
-OUT.mkdir(parents=True, exist_ok=True)
-FAST, SLOW = 20, 100
-FEE = 0.001  # 0.1% of each trade's value
+FAST, SLOW = 10, 50
+FEE = 0.001  # 0.1% of the value of each fill
 
-spy = md.prices(["SPY"])["SPY"]
-ret = spy.pct_change().fillna(0.0)
+
+def p(label, value):
+    print(f"{label:<70} {value}")
 
 
 def total(r):
     return float((1 + r).prod() - 1)
 
 
-def sharpe(r):
-    return float(r.mean() / r.std() * np.sqrt(md.TRADING_DAYS))
+day = lambda d: f"{d.day} {d:%b}"  # noqa: E731
+pct = lambda x: f"{100 * x:+.2f}%"  # noqa: E731
+
+print(f"pandas {pd.__version__}, numpy {np.__version__}, backtesting {backtesting.__version__}")
+
+# Prices to the cent, as the post's tables show them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True).round(2)
+close = px["COST"]
+ret = close.pct_change().fillna(0.0)            # the first day earns nothing
+p("first / last close, number of days", f"{close.index[0]:%d %b %Y} / {close.index[-1]:%d %b %Y} / {len(close)}")
 
 
-def max_drawdown(r):
-    eq = (1 + r).cumprod()
-    return float((eq / eq.cummax() - 1).min())
+def signal(fast, slow):
+    """1 on a day whose close puts the fast average above the slow one, else 0."""
+    return (close.rolling(fast).mean() > close.rolling(slow).mean()).astype(int)
 
 
-def summary(name, r):
-    print(f"{name:42s} return {total(r):+7.1%}   Sharpe {sharpe(r):5.2f}   max drawdown {max_drawdown(r):+6.1%}")
-    return r
+# ------------------------------------------------ 1. by hand: the look-ahead trap ----
+print("\n== 1. the rule by hand ==")
+f_ma, s_ma = close.rolling(FAST).mean(), close.rolling(SLOW).mean()
+sig = signal(FAST, SLOW)
+p("first day the 50-day average exists", f"{s_ma.first_valid_index():%d %b %Y}")
+change = sig.diff().fillna(0)
+p("days the signal changes (buy / sell)", f"{int((change != 0).sum())} ({int((change > 0).sum())} / {int((change < 0).sum())})")
+
+# Table 1: ten rows around the first buy, with the day before for the first return
+first_buy = change[change > 0].index[0]
+i = close.index.get_loc(first_buy)
+rows = close.index[i - 5:i + 5]
+p("Table 1: day before the ten rows: close", f"{day(close.index[i - 6])} {close.iloc[i - 6]:.2f}")
+for d in rows:
+    p(f"Table 1: {day(d)} close / 10-day / 50-day / signal / return",
+      f"{close[d]:.2f} / {f_ma[d]:.2f} / {s_ma[d]:.2f} / {sig[d]} / {100 * ret[d]:+.2f}")
+prev = close.index[i - 1]
+p(f"{day(first_buy)}: return from the closes", f"{close[first_buy]:.2f} / {close[prev]:.2f} - 1 = {pct(close[first_buy] / close[prev] - 1)}")
+ten = ret[rows]
+p("ten rows: cheat / honest total", f"{pct(total(sig[rows] * ten))} / {pct(total(sig.shift(1)[rows] * ten))}")
+
+cheat = sig * ret                       # position set on the same close: impossible
+honest = sig.shift(1).fillna(0) * ret   # position set on the close before
+p("year: cheat / honest total return", f"{pct(total(cheat))} / {pct(total(honest))}")
+p("year: look-ahead adds (points)", f"{100 * (total(cheat) - total(honest)):+.2f}")
+# the two differ only on the days the signal changes
+differ = (cheat - honest).abs() > 1e-15
+assert set(cheat.index[differ]) <= set(change.index[change != 0])
+print("Table 2: the days the signal changes")
+for d in change.index[change != 0]:
+    kind = "buy" if change[d] > 0 else "sell"
+    p(f"  {day(d)} {kind}: return / cheat earns / honest earns",
+      f"{100 * ret[d]:+.2f} / {100 * cheat[d]:+.2f} / {100 * honest[d]:+.2f}")
+# sums of the two-decimal values Table 2 shows, so a reader can add the column up
+buys, sells = (100 * ret[change > 0]).round(2).sum(), (100 * ret[change < 0]).round(2).sum()
+p("Table 2 columns as shown: look-ahead sum / lagged sum / difference (points)",
+  f"{buys:+.2f} / {sells:+.2f} / {buys - sells:+.2f}")
+p("days the honest rule holds Costco", f"{int(sig.shift(1).fillna(0).sum())} of {len(close) - 1}")
+
+# ------------------------------------- 2. backtesting.py: the fill-timing trap ----
+print("\n== 2. backtesting.py ==")
 
 
-# --- 1. by hand, vectorised: the look-ahead trap --------------------------------------
-fast, slow = spy.rolling(FAST).mean(), spy.rolling(SLOW).mean()
-in_market = (fast > slow).astype(int)           # 1 = hold SPY, 0 = hold cash
-print(f"SPY {spy.index[0].date()} to {spy.index[-1].date()}, {len(spy)} days; fast {FAST}, slow {SLOW}")
-summary("buy and hold", ret)
-cheat = summary("crossover, position set on the same close", in_market * ret)
-honest = summary("crossover, position set on the next day", in_market.shift(1).fillna(0) * ret)
-print(f"look-ahead inflates the return by {total(cheat) - total(honest):+.1%} points")
-print("days in the market:", int(in_market.sum()), "of", len(spy))
-# what backtesting.py will do below: ignore the warm-up (fast already above slow on the first
-# day both averages exist, which is not a crossing), and fill one day later still
-first_cross = in_market.index[(in_market.diff() != 0) & in_market.index.isin(in_market.index[SLOW:])][0]
-strict = in_market.where(in_market.index >= first_cross, 0)
-summary("same, no warm-up trade, filled a day later", strict.shift(2).fillna(0) * ret)
-
-
-# --- 2. backtesting.py: event-driven, with commission ----------------------------------
 class SmaCross(Strategy):
-    fast = FAST
-    slow = SLOW
+    fast, slow = FAST, SLOW
 
     def init(self):
         sma = lambda s, n: pd.Series(s).rolling(n).mean()  # noqa: E731
@@ -88,91 +117,105 @@ class SmaCross(Strategy):
             self.position.close()
 
 
-ohlc = pd.DataFrame({c: spy for c in ["Open", "High", "Low", "Close"]})  # closes only: fills at the close
-bt = Backtest(ohlc, SmaCross, cash=10_000, commission=FEE, exclusive_orders=True, finalize_trades=True)
-stats = bt.run()
-print("\nbacktesting.py")
-for k in ["Return [%]", "Buy & Hold Return [%]", "Sharpe Ratio", "Max. Drawdown [%]", "# Trades", "Win Rate [%]", "Exposure Time [%]"]:
-    print(f"  {k:24s} {stats[k]:8.2f}")
-trades = stats["_trades"]
-print(f"  commission paid {(trades['Size'].abs() * (trades['EntryPrice'] + trades['ExitPrice']) * FEE).sum():.0f} on 10,000")
+ohlc = pd.DataFrame({c: close for c in ["Open", "High", "Low", "Close"]})  # closes only
+lib = {}
+for fee in (0.0, FEE):
+    bt = Backtest(ohlc, SmaCross, cash=1_000_000, commission=fee, exclusive_orders=True, finalize_trades=True)
+    lib[fee] = bt.run()
+    s = lib[fee]
+    p(f"commission {fee:.1%}: return / trades / time in market",
+      f"{s['Return [%]']:+.2f}% / {s['# Trades']} / {s['Exposure Time [%]']:.1f}%")
+p("first buy, shares: no commission / 0.1% commission",
+  f"{lib[0.0]['_trades'].Size.iloc[0]} / {lib[FEE]['_trades'].Size.iloc[0]}")
+tr = lib[FEE]["_trades"]
+for _, t in tr.iterrows():
+    p(f"  trade: bought {day(t.EntryTime)}, sold {day(t.ExitTime)}, shares", f"{t.Size}")
+first_entry = tr.EntryTime.iloc[0]
+p("first buy signal / library's first fill", f"{day(first_buy)} / {day(first_entry)}")
+assert close.index.get_loc(first_entry) == i + 1        # filled on the next bar
+lag2 = sig.shift(2).fillna(0) * ret                       # earns from two days after the signal
+p("hand version, earning from two days after the signal", pct(total(lag2)))
+p("library without commission minus hand with two-day lag (points)",
+  f"{lib[0.0]['Return [%]'] - 100 * total(lag2):+.2f}")
+move, gap = round(100 * (total(lag2) - total(honest)), 2), round(100 * (total(cheat) - total(honest)), 2)
+p("one more day of lag moves the result / look-ahead gap / ratio", f"{move:+.2f} / {gap:+.2f} / {move / gap:.2f}")
+
+# ---------------------------------------------- 3. the sweep: the over-fitting trap ----
+print("\n== 3. sweep ==")
+live = close.index[SLOW:]                 # first day every pair can earn: after the 50-day warm-up
+mid = live[len(live) // 2]
+pick, check = live[live < mid], live[live >= mid]
+p("choose on / check on", f"{day(pick[0])} {pick[0].year} to {day(pick[-1])} {pick[-1].year} ({len(pick)} days) / "
+  f"{day(check[0])} to {day(check[-1])} {check[-1].year} ({len(check)} days)")
+windows = range(2, 51, 2)                 # 25 windows: 2, 4, ..., 50 days
 
 
-# --- 3. vectorbt: sweep on 2020-2023, test on 2024-2025 ------------------------------
-train, test = spy[:"2023"], spy["2024":]
-windows = np.arange(5, 255, 5)
+def rule_returns(fast, slow):
+    """The honest rule, after 0.1% for each change of position."""
+    pos = signal(fast, slow).shift(1).fillna(0)
+    return pos * ret - pos.diff().abs().fillna(0) * FEE
 
 
-def sweep(px):
-    """Every fast/slow pair from `windows` (fast < slow) on one price series: one call."""
-    fast_ma, slow_ma = vbt.MA.run_combs(px, window=windows, r=2, short_names=["fast", "slow"])
-    pf = vbt.Portfolio.from_signals(px, fast_ma.ma_crossed_above(slow_ma), fast_ma.ma_crossed_below(slow_ma),
-                                    fees=FEE, freq="1D")
-    return pf.total_return()
+res = pd.DataFrame([(fa, sl, total(r[pick]), total(r[check]))
+                    for fa, sl in itertools.combinations(windows, 2)
+                    for r in [rule_returns(fa, sl)]],
+                   columns=["fast", "slow", "pick", "check"]).set_index(["fast", "slow"])
+p("pairs tried", len(res))
+assert len(res) == 25 * 24 // 2
+bh_pick, bh_check = total(ret[pick]), total(ret[check])
+p("buy and hold: choosing months / checking months", f"{pct(bh_pick)} / {pct(bh_check)}")
+best = res["pick"].idxmax()
+print("Table 3: top five pairs on the choosing months, then the checking months")
+for k, r in res.sort_values("pick", ascending=False).head(5).iterrows():
+    p(f"  fast {k[0]}, slow {k[1]}", f"{pct(r.pick)} / {pct(r.check)}")
+p(f"  fast {FAST}, slow {SLOW}", f"{pct(res.loc[(FAST, SLOW), 'pick'])} / {pct(res.loc[(FAST, SLOW), 'check'])}")
+rank = res["check"].rank(ascending=False)
+p("best pair's rank on the checking months", f"{int(rank[best])} of {len(res)}")
+p("all pairs on the checking months: median / best / worst",
+  f"{pct(res.check.median())} / {pct(res.check.max())} / {pct(res.check.min())}")
+p("pairs above buy and hold: choosing / checking months", f"{(res.pick > bh_pick).sum()} / {(res.check > bh_check).sum()}")
+rho = res["pick"].rank().corr(res["check"].rank())   # rank correlation, without scipy
+p("rank correlation, choosing against checking months", f"{rho:.2f}")
+top, bottom = res.pick >= res.pick.quantile(0.9), res.pick <= res.pick.quantile(0.1)
+p("median on the checking months: best tenth / worst tenth on the choosing months",
+  f"{pct(res.check[top].median())} / {pct(res.check[bottom].median())}")
 
-
-tr, oos_all = sweep(train), sweep(test)
-best = tr.idxmax()
-bh_train, bh_test = train.iloc[-1] / train.iloc[0] - 1, test.iloc[-1] / test.iloc[0] - 1
-print(f"\nvectorbt sweep: {len(tr)} pairs on 2020-2023; best fast={best[0]}, slow={best[1]} "
-      f"return {tr.max():+.1%}; median {tr.median():+.1%}; worst {tr.min():+.1%}; buy and hold {bh_train:+.1%}")
-print(f"pairs beating buy and hold in-sample: {(tr > bh_train).sum()} of {len(tr)}")
-top = tr.sort_values(ascending=False).head(5)
-print("\ntop 5 in-sample pairs, then the same pair on 2024-2025:")
-for k, r in top.items():
-    print(f"  fast {k[0]:3d} slow {k[1]:3d}   2020-23 {r:+7.1%}   2024-25 {oos_all[k]:+7.1%}")
-print(f"  {'buy and hold':20s}   2020-23 {bh_train:+7.1%}   2024-25 {bh_test:+7.1%}")
-print(f"  {'fast 20 slow 100':20s}   2020-23 {tr[(FAST, SLOW)]:+7.1%}   2024-25 {oos_all[(FAST, SLOW)]:+7.1%}")
-print(f"all {len(tr)} pairs on 2024-25: median {oos_all.median():+.1%}, best {oos_all.max():+.1%}, worst {oos_all.min():+.1%}; "
-      f"beating buy and hold {(oos_all > bh_test).sum()} of {len(tr)}; "
-      f"rank correlation in-sample vs out-of-sample {tr.corr(oos_all, method='spearman'):.2f}")
-print(f"top 10% in-sample pairs: median out-of-sample {oos_all[tr >= tr.quantile(0.9)].median():+.1%}; "
-      f"bottom 10%: {oos_all[tr <= tr.quantile(0.1)].median():+.1%}")
-
-# --- chart ---------------------------------------------------------------------------
+# ------------------------------------------------------------------- charts ----
 cs.apply()
-fig, (a1, a2, a3) = plt.subplots(3, 1, figsize=(8, 3.8 * 3))
+minus = lambda s: s.replace("-", "−")  # noqa: E731
 
-a1.plot(spy.index, spy, color=cs.GREY, lw=1, label="SPY close")
-a1.plot(spy.index, fast, color=cs.MAROON, lw=1.2, label=f"{FAST}-day average")
-a1.plot(spy.index, slow, color=cs.BLUE, lw=1.2, label=f"{SLOW}-day average")
-flip = in_market.diff().fillna(0)
-a1.scatter(spy.index[flip > 0], spy[flip > 0], marker="^", s=48, color=cs.GREEN, zorder=3, label="buy")
-a1.scatter(spy.index[flip < 0], spy[flip < 0], marker="v", s=48, color=cs.AMBER, zorder=3, label="sell")
-cs.title(a1, "The signal: buy when the fast average crosses above the slow one", 1)
-a1.set_ylabel("SPY price (dollars, adjusted)")
-a1.set_xlabel("Date")
-buy1 = spy.index[flip > 0][0]
-cs.note(a1, f"first buy, {buy1:%-d %b %Y}:\nafter {SLOW} days of warm-up", (buy1, spy[buy1]), (20, -30))
-a1.set_ylim(spy.min() * 0.6, None)
-a1.legend()
+fig, ax = plt.subplots(figsize=(8, 4.6))
+ax.plot(close.index, close, color=cs.GREY, lw=1, label="Costco close")
+ax.plot(close.index, f_ma, color=cs.MAROON, lw=1.4, label="10-day average")
+ax.plot(close.index, s_ma, color=cs.BLUE, lw=1.4, label="50-day average")
+b, s_ = change[change > 0].index, change[change < 0].index
+ax.scatter(b, close[b], marker="^", s=50, color=cs.GREEN, zorder=3, label="signal turns to 1 (buy)")
+ax.scatter(s_, close[s_], marker="v", s=50, color=cs.AMBER, zorder=3, label="signal turns to 0 (sell)")
+cs.note(ax, f"first buy signal, {day(first_buy)}", (first_buy, close[first_buy]), (-30, 30), dot=False)
+w = s_ma.first_valid_index()
+cs.note(ax, f"50-day average starts, {day(w)}", (w, s_ma[w]), (-20, -40), dot=False)
+ax.set_xlim(close.index[0], close.index[-1])  # no date tick past the last close
+ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+ax.set_ylim(close.min() * 0.9, close.max() * 1.05)
+ax.set_xlabel("Date")
+ax.set_ylabel("Costco's price (dollars)")
+cs.title(ax, "Costco's close and its two averages, with the nine signal changes")
+ax.legend()
+cs.save(fig, OUT / "costco-crossover.svg")
 
-eq_bh = (1 + ret).cumprod() * 10_000
-eq_bt = stats["_equity_curve"]["Equity"]
-eq_cheat = (1 + in_market * ret).cumprod() * 10_000
-a2.plot(eq_cheat.index, eq_cheat, color=cs.AMBER, lw=1.2, ls="--", label="crossover with look-ahead (cheating)")
-a2.plot(eq_bt.index, eq_bt, color=cs.MAROON, lw=1.4, label="crossover, next-day fills, 0.1% commission")
-a2.plot(eq_bh.index, eq_bh, color=cs.BLUE, lw=1.4, label="buy and hold")
-cs.title(a2, "What 10,000 dollars became under each rule, 2020-2025", 2)
-a2.set_ylabel("Portfolio value (dollars)")
-a2.set_xlabel("Date")
-# where each honest rule ended, the two numbers the text compares
-for eq, off in ((eq_bt, (-20, -30)), (eq_bh, (-30, 14))):
-    cs.note(a2, f"${round(eq.iloc[-1], -2):,.0f}", (eq.index[-1], eq.iloc[-1]), off)
-a2.set_ylim(None, eq_bh.max() * 1.08)
-a2.legend()
-
-a3.scatter(tr.values * 100, oos_all.values * 100, s=22, color=cs.GREY, alpha=0.8, label="one fast/slow pair", rasterized=True)
-a3.scatter([tr[best] * 100], [oos_all[best] * 100], s=70, color=cs.MAROON, zorder=3, label=f"best in-sample pair (fast {best[0]}, slow {best[1]})")
-a3.scatter([tr[(FAST, SLOW)] * 100], [oos_all[(FAST, SLOW)] * 100], s=70, color=cs.PURPLE, zorder=3, label=f"the pair the post uses (fast {FAST}, slow {SLOW})")
-a3.axhline(100 * bh_test, color=cs.BLUE, lw=1, ls="--", label="buy and hold, 2024-2025")
-cs.title(a3, f"{len(tr):,} parameter pairs: return where they were chosen vs. return afterwards", 3)
-a3.set_xlabel("Return on 2020-2023, the years the pair was chosen on (%)")
-a3.set_ylabel("Return on 2024-2025, unseen years (%)")
-cs.note(a3, f"{tr[best]:+.1%} chosen on, then {oos_all[best]:+.1%}", (tr[best] * 100, oos_all[best] * 100), (-10, 120))
-a3.text(0.98, 0.03, f"rank correlation {tr.corr(oos_all, method='spearman'):.2f}".replace("-", "\u2212"),
-        transform=a3.transAxes, ha="right", va="bottom", fontsize=9, gid="chart-note")
-a3.legend()
-
-cs.save(fig, OUT / "sma-crossover.svg")
-print("\nchart written to", OUT / "sma-crossover.svg")
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.scatter(100 * res.pick, 100 * res.check, s=22, color=cs.GREY, alpha=0.8, label="one fast/slow pair")
+ax.scatter([100 * res.loc[best, "pick"]], [100 * res.loc[best, "check"]], s=70, color=cs.MAROON, zorder=3,
+           label=f"best pair on the choosing months ({best[0]}, {best[1]})")
+ax.scatter([100 * res.loc[(FAST, SLOW), "pick"]], [100 * res.loc[(FAST, SLOW), "check"]], s=70, color=cs.PURPLE,
+           zorder=3, label=f"the post's pair ({FAST}, {SLOW})")
+ax.axhline(100 * bh_check, color=cs.BLUE, lw=1, ls="--", label="buy and hold, checking months")
+cs.note(ax, minus(f"{pct(res.loc[best, 'pick'])}, then {pct(res.loc[best, 'check'])}"),
+        (100 * res.loc[best, "pick"], 100 * res.loc[best, "check"]), (-25, -95), dot=False)
+ax.set_xlabel("Return on the choosing months, Dec to May (%)")
+ax.set_ylabel("Return on the checking months, May to Oct (%)")
+cs.title(ax, "300 pairs: return on the months they were chosen on, then on later months")
+ax.legend()
+cs.save(fig, OUT / "sweep.svg")
+print("\ncharts written to", OUT)
