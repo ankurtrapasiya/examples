@@ -54,7 +54,7 @@ Or with plain Python 3.12: `pip install -r requirements.txt`, then `python run.p
 | [Beta and alpha: how much of the market you carry, and what is left](https://ankurtrapasiya.com/posts/beta-is-a-slope/) | [`beta-is-a-slope/beta.py`](beta-is-a-slope/beta.py) |
 | [Bias and variance: where a model's errors come from](https://ankurtrapasiya.com/posts/bias-and-variance/) | [`bias-and-variance/bias_variance.py`](bias-and-variance/bias_variance.py) |
 | [Boosting: models that learn from the last one's mistakes](https://ankurtrapasiya.com/posts/boosting/) | [`boosting/boosting.py`](boosting/boosting.py) |
-| [Choosing a model is a systems decision](https://ankurtrapasiya.com/posts/choosing-a-model/) | [`choosing-a-model/choose.py`](choosing-a-model/choose.py) |
+| [Choosing a model: the test error is one column of several](https://ankurtrapasiya.com/posts/choosing-a-model/) | [`choosing-a-model/choose.py`](choosing-a-model/choose.py) |
 | [Covariance and correlation: why a mix is safer than its parts](https://ankurtrapasiya.com/posts/covariance-and-correlation/) | [`covariance-and-correlation/covariance.py`](covariance-and-correlation/covariance.py) |
 | [The data is part of the model: splits and outliers](https://ankurtrapasiya.com/posts/data-is-part-of-the-model/) | [`data-is-part-of-the-model/sampling.py`](data-is-part-of-the-model/sampling.py), [`data-is-part-of-the-model/two_tools.py`](data-is-part-of-the-model/two_tools.py) |
 | [Data that lies: the bugs that look like alpha](https://ankurtrapasiya.com/posts/data-that-lies/) | [`data-that-lies/bias.py`](data-that-lies/bias.py) |
