@@ -2,170 +2,210 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pandas", "matplotlib"]
 # ///
-"""Numbers and chart for the post "RSI, stochastic %K and PPO: three oscillators".
+"""Numbers and chart for the post "Oscillators: RSI, stochastic and PPO put the recent move on a fixed scale".
 
-Each of the three computed on SPY's close with its textbook settings (RSI 14, stochastic 14 with a
-3-day %D, PPO 12/26/9), one day worked by hand for each, how often each sits past its extreme
-line, and how much the three agree. The data has closes only, so the stochastic's highest high
-and lowest low are the highest and lowest CLOSE of the window. Concept only: no rule is run.
+One company: Netflix (NFLX). Prices: one year of adjusted closes to 26 October 2026, the last
+trading day before the post's date, downloaded once from Yahoo Finance by examples/fetch_recent.py
+and kept in prices.csv next to this file. Yahoo Finance's closes are already adjusted for the
+10-for-1 split of 17 November 2025 (splits.csv), so the closes before it are one tenth of the
+quoted prices. The stochastic's lowest low and highest high come from the day's lows and highs in
+ohlcv.csv (same download with --ohlcv, also split-adjusted; its closes equal prices.csv's).
+Indicators only: no trading rule is run.
 Run:  uv run examples/rsi-stochastic-ppo/oscillators.py
 """
 import sys
 from pathlib import Path
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("rsi-stochastic-ppo")
-HAND_DAY = "2020-03-16"
+N = 14
 
 
 def p(label, value):
-    print(f"{label:<60} {value}")
+    print(f"{label:<66} {value}")
 
 
-def rsi(close, n=14):
-    """Wilder's RSI: first averages are plain means of the first n gains and losses, after that
-    each average is (previous * (n-1) + today) / n."""
+def wilder(close, n=N):
+    """Average gain and loss: a plain mean of the first n changes, then (previous * (n-1) + today) / n."""
     change = close.diff()
     gain, loss = change.clip(lower=0), (-change).clip(lower=0)
-    avg_gain, avg_loss = gain.copy() * float("nan"), loss.copy() * float("nan")
-    avg_gain.iloc[n] = gain.iloc[1:n + 1].mean()
-    avg_loss.iloc[n] = loss.iloc[1:n + 1].mean()
+    g, l = pd.Series(float("nan"), close.index), pd.Series(float("nan"), close.index)
+    g.iloc[n], l.iloc[n] = gain.iloc[1:n + 1].mean(), loss.iloc[1:n + 1].mean()
     for i in range(n + 1, len(close)):
-        avg_gain.iloc[i] = (avg_gain.iloc[i - 1] * (n - 1) + gain.iloc[i]) / n
-        avg_loss.iloc[i] = (avg_loss.iloc[i - 1] * (n - 1) + loss.iloc[i]) / n
-    rs = avg_gain / avg_loss
-    return 100 - 100 / (1 + rs), avg_gain, avg_loss
+        g.iloc[i] = (g.iloc[i - 1] * (n - 1) + gain.iloc[i]) / n
+        l.iloc[i] = (l.iloc[i - 1] * (n - 1) + loss.iloc[i]) / n
+    return g, l
 
 
-px = md.prices(["SPY"])["SPY"]
-
-r, ag, al = rsi(px)
-k = 100 * (px - px.rolling(14).min()) / (px.rolling(14).max() - px.rolling(14).min())
+# Prices to the cent, as the post's table shows them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True)["NFLX"].round(2)
+bars = pd.read_csv(Path(__file__).with_name("ohlcv.csv"), index_col="date", parse_dates=True).round(2)
+hi, lo = bars["high"], bars["low"]
+assert (bars.index == px.index).all() and (bars["close"] - px).abs().max() < 0.006
+change = px.diff()
+gain, loss = change.clip(lower=0), (-change).clip(lower=0)
+avg_gain, avg_loss = wilder(px)
+rsi = 100 - 100 / (1 + avg_gain / avg_loss)
+lo14, hi14 = lo.rolling(N).min(), hi.rolling(N).max()
+k = 100 * (px - lo14) / (hi14 - lo14)
 d = k.rolling(3).mean()
-ema12, ema26 = px.ewm(span=12, adjust=False).mean(), px.ewm(span=26, adjust=False).mean()
-ppo = 100 * (ema12 - ema26) / ema26
+e12, e26 = px.ewm(span=12, adjust=False).mean(), px.ewm(span=26, adjust=False).mean()
+ppo = 100 * (e12 - e26) / e26
 signal = ppo.ewm(span=9, adjust=False).mean()
-hist = ppo - signal
+day = lambda t: f"{t.day} {t:%b}"
+minus = lambda s: s.replace("-", "−")
 
-# --- RSI by hand -----------------------------------------------------------------------------
-print(f"RSI(14) on {HAND_DAY}, by hand")
-i = px.index.get_loc(HAND_DAY)
-ch = px.iloc[i] - px.iloc[i - 1]
-p("  today's change in the close", f"{ch:+.2f}")
-p("  yesterday's average gain, average loss", f"{ag.iloc[i - 1]:.3f}, {al.iloc[i - 1]:.3f}")
-p("  today's average gain: (prev * 13 + gain) / 14", f"{ag.iloc[i]:.3f}")
-p("  today's average loss: (prev * 13 + loss) / 14", f"{al.iloc[i]:.3f}")
-p("  RS = average gain / average loss", f"{ag.iloc[i] / al.iloc[i]:.3f}")
-p("  RSI = 100 - 100 / (1 + RS)", f"{r.iloc[i]:.1f}")
-first14 = px.iloc[:15]
-p("  (the chain starts from plain means over the first 14 days)",
-  f"gain {first14.diff().clip(lower=0).iloc[1:].mean():.3f}, loss {(-first14.diff()).clip(lower=0).iloc[1:].mean():.3f}")
+# ------------------------------------------------------------ the table ----
+last = px.index[-1]
+rows = px.index[-(N + 1):]          # 15 closes: 14 changes, and the last 14 closes for %K
+print("== Table 1: low, high, close, change, RSI, %K, PPO ==")
+for t in rows:
+    p(f"{day(t)}: low / high / close / change / RSI / %K / PPO",
+      f"{lo[t]:.2f} / {hi[t]:.2f} / {px[t]:.2f} / {change[t]:+.2f} / {rsi[t]:.1f} / {k[t]:.1f} / {ppo[t]:+.2f}")
+p("first / last day of prices / number of closes", f"{px.index[0]:%d %B %Y} / {last:%d %B %Y} / {len(px)}")
+p("lowest close of the year (day)", f"{px.min():.2f} ({day(px.idxmin())} {px.idxmin():%Y})")
+p("highest close of the year (day)", f"{px.max():.2f} ({day(px.idxmax())} {px.idxmax():%Y})")
+p("price change over the year", f"{100 * (px.iloc[-1] / px.iloc[0] - 1):+.1f}%")
 
-# --- stochastic by hand ------------------------------------------------------------------------
-print()
-print(f"Stochastic %K(14) on {HAND_DAY}, by hand (closes only)")
-w = px.loc[:HAND_DAY].iloc[-14:]
-p("  highest close of the last 14 days", f"{w.max():.2f} on {w.idxmax().date()}")
-p("  lowest close of the last 14 days", f"{w.min():.2f} on {w.idxmin().date()}")
-p("  today's close", f"{w.iloc[-1]:.2f}")
-p("  %K = 100 * (close - lowest) / (highest - lowest)", f"{k[HAND_DAY]:.1f}")
-p("  %D = mean of the last three %K", f"{d[HAND_DAY]:.1f}")
+# ------------------------------------------------------------ RSI by hand ----
+print("\n== RSI on the last day ==")
+prev = px.index[-2]
+p(f"{day(prev)}: average gain / average loss", f"{avg_gain[prev]:.4f} / {avg_loss[prev]:.4f}")
+p(f"{day(last)}: change, so gain / loss", f"{change[last]:+.2f}, {gain[last]:.2f} / {loss[last]:.2f}")
+g_new = (13 * round(avg_gain[prev], 4) + gain[last]) / 14
+l_new = (13 * round(avg_loss[prev], 4) + loss[last]) / 14
+p(f"{day(last)}: (13 x gain avg + gain) / 14, (13 x loss avg + loss) / 14", f"{g_new:.4f} / {l_new:.4f}")
+rs = round(g_new, 4) / round(l_new, 4)
+p(f"{day(last)}: RS = average gain / average loss", f"{rs:.4f}")
+p(f"{day(last)}: RSI = 100 - 100 / (1 + RS)", f"{100 - 100 / (1 + round(rs, 4)):.2f}")
+p(f"{day(last)}: RSI from unrounded averages", f"{rsi[last]:.2f}")
+assert abs(g_new - avg_gain[last]) < 1e-4 and abs(l_new - avg_loss[last]) < 1e-4
+assert abs(100 - 100 / (1 + rs) - rsi[last]) < 0.01
 
-# --- PPO by hand ------------------------------------------------------------------------------
-print()
-print(f"PPO(12,26,9) on {HAND_DAY}, by hand")
-p("  12-day EMA (multiplier 2/13)", f"{ema12[HAND_DAY]:.2f}")
-p("  26-day EMA (multiplier 2/27)", f"{ema26[HAND_DAY]:.2f}")
-p("  PPO = 100 * (EMA12 - EMA26) / EMA26", f"{ppo[HAND_DAY]:+.2f}%")
-p("  signal = 9-day EMA of PPO", f"{signal[HAND_DAY]:+.2f}%")
-p("  histogram = PPO - signal", f"{hist[HAND_DAY]:+.2f}%")
-p("  MACD the same day, in dollars", f"{ema12[HAND_DAY] - ema26[HAND_DAY]:+.2f}")
+# The plain average of the last 14 gains and losses, without the smoothing.
+w = rows[1:]
+sg, sl = gain[w].sum(), loss[w].sum()
+p("last 14 changes: sum of gains / sum of losses", f"{sg:.2f} / {sl:.2f}")
+p("last 14 changes: plain average gain / loss", f"{sg / 14:.4f} / {sl / 14:.4f}")
+plain = 100 - 100 / (1 + sg / sl)
+p("RSI from the plain 14-day averages", f"{plain:.2f}")
+p("days with a gain / with a loss among the 14", f"{(gain[w] > 0).sum()} / {(loss[w] > 0).sum()}")
+assert abs(round(sg, 2) - sg) < 1e-9 and len(w) == 14
 
-# --- how often each sits past its line -----------------------------------------------------------
-print()
-print("Share of days past the extreme lines, 2020 to 2025")
-p("  RSI above 70 / below 30", f"{100 * (r > 70).mean():.1f}% / {100 * (r < 30).mean():.1f}%")
-p("  %K above 80 / below 20", f"{100 * (k > 80).mean():.1f}% / {100 * (k < 20).mean():.1f}%")
-p("  PPO above 0 / below 0", f"{100 * (ppo > 0).mean():.1f}% / {100 * (ppo < 0).mean():.1f}%")
-p("  RSI range seen", f"{r.min():.1f} to {r.max():.1f}")
-p("  PPO range seen", f"{ppo.min():+.2f}% to {ppo.max():+.2f}%")
-p("  RSI's lowest day", f"{r.idxmin().date()}  (price low: {px['2020'].idxmin().date()})")
-p("  PPO's lowest day", f"{ppo.idxmin().date()}")
-p("  RSI on the price low 2020-03-23", f"{r['2020-03-23']:.1f}")
-p("  %K first back above 20 after the low", f"{k['2020-03-23':].gt(20).idxmax().date()}")
-p("  PPO back above 0 after the low", f"{ppo['2020-03-23':].gt(0).idxmax().date()}")
-p("  RSI back above 50 after the low", f"{r['2020-03-23':].gt(50).idxmax().date()}")
+# ------------------------------------------------------------ RSI on the year ----
+print("\n== RSI through the year ==")
+valid = rsi.dropna()
+p("days with an RSI (the first 14 changes start the averages)", len(valid))
+p("first day with an RSI", f"{day(valid.index[0])} {valid.index[0]:%Y}")
+p("RSI above 70 / below 30, share of those days", f"{100 * (valid > 70).mean():.1f}% / {100 * (valid < 30).mean():.1f}%")
+p("RSI above 50 / below 50, share of those days", f"{100 * (valid > 50).mean():.1f}% / {100 * (valid < 50).mean():.1f}%")
+p("RSI above 70 / below 30, number of days", f"{(valid > 70).sum()} / {(valid < 30).sum()}")
+p("RSI lowest (day) / highest (day)", f"{valid.min():.1f} ({day(valid.idxmin())} {valid.idxmin():%Y}) / {valid.max():.1f} ({day(valid.idxmax())} {valid.idxmax():%Y})")
+# warm-up: start the same chain 60 days later and compare the last day
+lg, ll = wilder(px.iloc[60:])
+late = 100 - 100 / (1 + lg / ll)
+p("RSI on the last day if the chain starts 60 trading days later", f"{late.iloc[-1]:.2f}")
 
-# --- a calm uptrend day, for contrast -------------------------------------------------------------
-CALM = "2021-08-13"
-print()
-print(f"The same three on {CALM}, a calm uptrend")
-p("  RSI, %K, PPO", f"{r[CALM]:.1f}, {k[CALM]:.1f}, {ppo[CALM]:+.2f}%")
+# ------------------------------------------------------------ stochastic ----
+print("\n== stochastic on the last day ==")
+wh, wl = hi[w], lo[w]
+p("highest high of the 14 (day) / lowest low (day)", f"{wh.max():.2f} ({day(wh.idxmax())}) / {wl.min():.2f} ({day(wl.idxmin())})")
+p(f"{day(last)}: close - lowest / highest - lowest", f"{px[last] - wl.min():.2f} / {wh.max() - wl.min():.2f}")
+p(f"{day(last)}: %K = 100 x (close - lowest) / (highest - lowest)", f"{k[last]:.1f}")
+p(f"{day(last)}: %K of the three last days / %D", f"{k.iloc[-3]:.1f}, {k.iloc[-2]:.1f}, {k.iloc[-1]:.1f} / {d[last]:.1f}")
+t2 = rows[-4]   # 21 Oct: the largest fall in the table
+p(f"{day(t2)}: change / %K / RSI", f"{change[t2]:+.2f} / {k[t2]:.1f} / {rsi[t2]:.1f}")
+t3 = rows[-5]   # 20 Oct
+p(f"{day(t3)}: change / %K / RSI", f"{change[t3]:+.2f} / {k[t3]:.1f} / {rsi[t3]:.1f}")
+kv = k.dropna()
+p("%K above 80 / below 20, share of days with a %K", f"{100 * (kv > 80).mean():.1f}% / {100 * (kv < 20).mean():.1f}%")
+p("%K exactly 0 / exactly 100, number of days", f"{(kv == 0).sum()} / {(kv == 100).sum()} of {len(kv)}")
+p("%K below 5 / below 10, number of days", f"{(kv < 5).sum()} / {(kv < 10).sum()} of {len(kv)}")
+newlow = px <= px.rolling(N).min()
+p("days the close was the lowest close of 14, and their %K (lowest / highest / mean)",
+  f"{newlow[kv.index].sum()}: {kv[newlow[kv.index]].min():.1f} / {kv[newlow[kv.index]].max():.1f} / {kv[newlow[kv.index]].mean():.1f}")
+p("%K lowest (day)", f"{kv.min():.1f} ({day(kv.idxmin())} {kv.idxmin():%Y})")
 
-# --- agreement --------------------------------------------------------------------------------
-print()
-print("Correlation between the three, 2020 to 2025")
-print(pd.DataFrame({"rsi": r, "stoch_k": k, "ppo": ppo}).dropna().corr().round(2).to_string())
+# ------------------------------------------------------------ PPO by hand ----
+print("\n== PPO on the last day ==")
+p(f"{day(prev)}: 12-day EMA / 26-day EMA", f"{e12[prev]:.3f} / {e26[prev]:.3f}")
+a12, a26 = 2 / 13, 2 / 27
+n12 = round(e12[prev], 3) + a12 * (px[last] - round(e12[prev], 3))
+n26 = round(e26[prev], 3) + a26 * (px[last] - round(e26[prev], 3))
+p("weights 2/13 / 2/27", f"{a12:.5f} / {a26:.5f}")
+p(f"{day(last)}: 12-day EMA / 26-day EMA", f"{n12:.3f} / {n26:.3f}")
+gap = round(n12, 3) - round(n26, 3)
+p(f"{day(last)}: MACD = gap in dollars", f"{gap:+.3f}")
+p(f"{day(last)}: PPO = 100 x gap / 26-day EMA", f"{100 * gap / round(n26, 3):+.2f}%")
+p(f"{day(last)}: gap / 12-day EMA (the shorter average)", f"{100 * gap / round(n12, 3):+.2f}%")
+p(f"{day(last)}: signal (9-day EMA of PPO) / histogram", f"{signal[last]:+.2f}% / {ppo[last] - signal[last]:+.2f}%")
+assert abs(n12 - e12[last]) < 1e-3 and abs(n26 - e26[last]) < 1e-3
+p("PPO above 0, share of days / lowest (day) / highest (day)",
+  f"{100 * (ppo > 0).mean():.1f}% / {ppo.min():+.2f} ({day(ppo.idxmin())}) / {ppo.max():+.2f} ({day(ppo.idxmax())})")
+p("highest / lowest MACD in dollars, with its close", f"{(e12 - e26).max():+.2f} ({px[(e12 - e26).idxmax()]:.2f}) / {(e12 - e26).min():+.2f} ({px[(e12 - e26).idxmin()]:.2f})")
 
-# --- chart ----------------------------------------------------------------------------------
+# ------------------------------------------------------------ agreement ----
+print("\n== how much the three agree, days with all three ==")
+both = pd.DataFrame({"rsi": rsi, "k": k, "ppo": ppo}).dropna()
+c = both.corr()
+p("days", len(both))
+p("correlation RSI-%K / RSI-PPO / %K-PPO", f"{c.loc['rsi', 'k']:.2f} / {c.loc['rsi', 'ppo']:.2f} / {c.loc['k', 'ppo']:.2f}")
+
+# ------------------------------------------------------------ chart ----
 cs.apply()
 fig, (ax1, ax2, ax3, ax4) = plt.subplots(4, 1, figsize=(8, 3.8 * 4))
-win = slice("2020-01-01", "2020-08-31")
-ax1.plot(px[win].index, px[win], color=cs.MAROON, label="SPY close")
-ax1.set_xlabel("Date (2020)")
-ax1.set_ylabel("Price (dollars)")
-cs.title(ax1, "SPY's close, January to August 2020", 1)
-# the days the text compares the three on: the eleven-percent fall and the price low
-hand, low = pd.Timestamp(HAND_DAY), px["2020"].idxmin()
-cs.note(ax1, f"{hand:%-d %b}: {100 * (px[hand] / px.shift()[hand] - 1):.0f}% in a day".replace("-", "\u2212"), (hand, px[hand]), (-24, -16))
-cs.note(ax1, f"low, {low:%-d %b}: ${px[low]:.0f}", (low, px[low]), (24, -10))
-ax1.set_ylim(px[win].min() - 30, None)
+fmt = mdates.DateFormatter("%b %Y")
+for ax in (ax1, ax2, ax3, ax4):
+    ax.xaxis.set_major_formatter(fmt)
+    ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+    ax.set_xlabel("Day")
+
+ax1.plot(px.index, px, color=cs.MAROON, label="Netflix close")
+ax1.set_ylabel("Close (dollars)")
+cs.title(ax1, "Netflix's close, October 2025 to October 2026", 1)
+cs.note(ax1, f"{day(last)}: ${px[last]:.2f}, the year's lowest close", (last, px[last]), (-270, -18))
+ax1.set_ylim(45, None)
 ax1.legend()
 
-ax2.plot(r[win].index, r[win], color=cs.MAROON, label="RSI, 14 days")
-ax2.axhline(70, color=cs.GREY, lw=0.8, ls="--")
-ax2.axhline(30, color=cs.GREY, lw=0.8, ls="--")
+ax2.plot(rsi.index, rsi, color=cs.MAROON, label="RSI, 14 days")
+for y in (70, 30):
+    ax2.axhline(y, color=cs.GREY, lw=0.8, ls="--")
 ax2.set_ylim(0, 100)
-ax2.set_xlabel("Date (2020)")
 ax2.set_ylabel("RSI (0 to 100)")
-cs.title(ax2, "RSI: below 30 in the crash, above 70 in the recovery", 2)
-r_low, r_50 = r[win].idxmin(), r[low:].gt(50).idxmax()
-cs.note(ax2, f"lowest, {r_low:%-d %b}: {r[r_low]:.1f}", (r_low, r[r_low]), (-20, -6))
-cs.note(ax2, f"{hand:%-d %b}: {r[hand]:.1f}", (hand, r[hand]), (20, -14))
-cs.note(ax2, f"back over 50, {r_50:%-d %b}", (r_50, r[r_50]), (24, -30))
+cs.title(ax2, f"RSI: below 30 on {(valid < 30).sum()} days, above 70 on {(valid > 70).sum()}", 2)
+cs.note(ax2, f"lowest, {day(valid.idxmin())}: {valid.min():.1f}", (valid.idxmin(), valid.min()), (-150, -12))
+cs.note(ax2, f"highest, {day(valid.idxmax())}: {valid.max():.1f}", (valid.idxmax(), valid.max()), (14, 4))
+cs.note(ax2, f"{day(last)}: {rsi[last]:.1f}", (last, rsi[last]), (-50, -45))
 ax2.legend()
 
-ax3.plot(k[win].index, k[win], color=cs.MAROON, label="%K, 14 days, from closes")
-ax3.plot(d[win].index, d[win], color=cs.BLUE, label="%D, 3-day average of %K")
-ax3.axhline(80, color=cs.GREY, lw=0.8, ls="--")
-ax3.axhline(20, color=cs.GREY, lw=0.8, ls="--")
-ax3.set_ylim(0, 100)
-ax3.set_xlabel("Date (2020)")
-ax3.set_ylabel("Stochastic (0 to 100)")
-cs.title(ax3, "Stochastic: pinned to 0 as every close is a new low", 3)
-k_20 = k[low:].gt(20).idxmax()
-cs.note(ax3, f"{hand:%-d %b}: {k[hand]:.0f}", (hand, k[hand]), (-20, -16))
-cs.note(ax3, f"back over 20 the next day, {k_20:%-d %b}", (k_20, k[k_20]), (24, -40))
-ax3.set_ylim(-35, 100)
+ax3.plot(k.index, k, color=cs.MAROON, label="%K, 14 days")
+ax3.plot(d.index, d, color=cs.BLUE, label="%D, 3-day average of %K")
+for y in (80, 20):
+    ax3.axhline(y, color=cs.GREY, lw=0.8, ls="--")
+ax3.set_ylim(-40, 105)
 ax3.set_yticks(range(0, 101, 20))
+ax3.set_ylabel("Stochastic (0 to 100)")
+assert (kv == 0).sum() == 0  # the title says "never 0"
+cs.title(ax3, f"Stochastic %K: below 10 on {(kv < 10).sum()} of {len(kv)} days, never 0", 3)
+cs.note(ax3, f"{day(last)}: {k[last]:.1f}", (last, k[last]), (-80, -30))
 ax3.legend()
 
-ax4.plot(ppo[win].index, ppo[win], color=cs.MAROON, label="PPO, 12/26-day")
-ax4.plot(signal[win].index, signal[win], color=cs.BLUE, label="signal, 9-day average of PPO")
+ax4.plot(ppo.index, ppo, color=cs.MAROON, label="PPO, 12-day and 26-day")
+ax4.plot(signal.index, signal, color=cs.BLUE, label="signal, 9-day average of the PPO")
 ax4.axhline(0, color=cs.GREY, lw=0.8)
-ax4.set_xlabel("Date (2020)")
 ax4.set_ylabel("PPO (% of the 26-day average)")
-cs.title(ax4, "PPO: the fast average's lead over the slow one, in percent", 4)
-p_low, p_0 = ppo[win].idxmin(), ppo[low:].gt(0).idxmax()
-cs.note(ax4, f"lowest on the price low, {p_low:%-d %b}: {ppo[p_low]:.1f}%".replace("-", "\u2212"), (p_low, ppo[p_low]), (24, 0))
-cs.note(ax4, f"back above 0, {p_0:%-d %b}", (p_0, ppo[p_0]), (24, -30))
+cs.title(ax4, "PPO: the 12-day average's gap to the 26-day one, in % of the 26-day one", 4)
+cs.note(ax4, minus(f"{day(last)}: {ppo[last]:.2f}%"), (last, ppo[last]), (-60, -40))
+ax4.set_ylim(-8, None)
 ax4.legend()
 
+for ax in (ax1, ax2, ax3, ax4):
+    ax.set_xlim(px.index[0], px.index[-1])   # same dates on every panel, ending at the last close
 cs.save(fig, OUT / "oscillators.svg")
 print(f"\nchart -> {OUT / 'oscillators.svg'}")

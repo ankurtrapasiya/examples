@@ -2,107 +2,154 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pandas", "matplotlib"]
 # ///
-"""Numbers and chart for the post "The SMA cross: two averages, and the day they swap places".
+"""Numbers and charts for the post "The SMA cross: two averages, and the day they swap places".
 
-The 50-day and 200-day simple moving averages of SPY's close, every day they crossed from 2020 to
-2025, how far the price had already moved by the time each cross arrived, and how many crosses
-Murphy's faster pairs (5/20, 10/50) produce on the same data. Concept only: no trading rule is run.
+One company: Google (GOOGL). Prices: one year of adjusted closes to 23 October 2026, the last
+trading day before the post's date, downloaded once from Yahoo Finance by
+examples/fetch_recent.py and kept in prices.csv next to this file, so the numbers never move.
+Indicators only: the script finds the days two simple moving averages cross; it runs no trading rule.
 Run:  uv run examples/sma-cross/sma_cross.py
 """
 import sys
 from pathlib import Path
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
-import market_data as md  # noqa: E402
 
 OUT = cs.out_dir("sma-cross")
 
 
 def p(label, value):
-    print(f"{label:<60} {value}")
+    print(f"{label:<70} {value}")
 
 
-def crosses(fast, slow):
-    """Days the fast average moved from one side of the slow one to the other. +1 = golden, -1 = death."""
-    side = np.sign(fast - slow).dropna()
-    flips = side[side.diff().fillna(0) != 0]
-    return flips
+def crosses(short, long):
+    """The days the short average moved to the other side of the long one: +1 up, -1 down."""
+    side = np.sign(short - long).dropna()
+    change = side.diff().fillna(0)
+    return side[change != 0]
 
 
-px = md.prices(["SPY"])["SPY"]
-sma50, sma200 = px.rolling(50).mean(), px.rolling(200).mean()
+def tdays(a, b):
+    """Trading days from day a to day b."""
+    return px.index.get_loc(b) - px.index.get_loc(a)
 
-# --- one day by hand: the first cross (the death cross of 16 March 2022) ------------------------------------------------------
-x = crosses(sma50, sma200)
-first = x.index[0]
-print(f"The 50/200 cross worked by hand on {first.date()}")
-p("  mean of the last 50 closes", f"{px.loc[:first].iloc[-50:].mean():.2f}")
-p("  mean of the last 200 closes", f"{px.loc[:first].iloc[-200:].mean():.2f}")
-prev = px.index[px.index.get_loc(first) - 1]
-p(f"  the day before ({prev.date()}): 50-day, 200-day", f"{sma50[prev]:.2f}, {sma200[prev]:.2f}")
 
-# --- every 50/200 cross, and what the price had done by then ------------------------------------
-print()
-print("Every 50/200 cross on SPY, 2020 to 2025")
-print(f"  {'date':<12}{'kind':<8}{'close':>9}{'from recent extreme':>22}{'since':>13}")
-for d, s in x.items():
-    kind = "golden" if s > 0 else "death"
-    past = px.loc[:d].iloc[-120:]                 # the previous six months
-    ext = past.idxmax() if s < 0 else past.idxmin()
-    move = px[d] / px[ext] - 1
-    print(f"  {d.date()!s:<12}{kind:<8}{px[d]:>9.2f}{100 * move:>21.1f}%{ext.date()!s:>13}")
+day = lambda d: f"{d.day} {d:%b}"
+pct = lambda a, b: (b / a - 1) * 100
 
-# --- faster pairs flip more --------------------------------------------------------------------
-print()
-print("Number of crosses, 2020 to 2025, by pair of windows")
-for f, s in ((5, 20), (10, 50), (50, 200)):
-    n = len(crosses(px.rolling(f).mean(), px.rolling(s).mean()))
-    p(f"  {f}-day over {s}-day", f"{n} crosses")
+# Prices to the cent, as the post's table shows them, so a reader can redo every number.
+px = pd.read_csv(Path(__file__).with_name("prices.csv"), index_col="date", parse_dates=True)["GOOGL"].round(2)
+avg = {n: px.rolling(n).mean() for n in (5, 10, 20, 50, 200)}
+p("first / last day / number of days", f"{px.index[0]:%d %B %Y} / {px.index[-1]:%d %B %Y} / {len(px)}")
 
-# --- chart ----------------------------------------------------------------------------------
+# ------------------------------------------------------ the 10/50 pair ----
+print("\n== the 10-day and 50-day averages ==")
+x10 = crosses(avg[10], avg[50])
+up = x10[(x10 > 0) & (x10.index >= "2026-04-01")].index[0]      # the upward cross after the spring low
+down = x10[(x10 < 0) & (x10.index < up)].index[-1]              # the downward cross before it
+high = px["2026-01-01":down].idxmax()                           # the highest close of 2026 before that cross
+low = px[down:up].idxmin()                                      # the lowest close between the two crosses
+p("highest close of 2026 before the downward cross", f"{day(high)} {px[high]:.2f}")
+p("lowest close between the two crosses", f"{day(low)} {px[low]:.2f}")
+p("lowest close of 2026 to the last day", f"{day(px['2026'].idxmin())} {px['2026'].min():.2f}")
+assert px["2026"].idxmin() == low
+
+print("\n-- Table 1: the low to the upward cross --")
+rows = px[low:up].index
+for d in rows:
+    a10, a50 = round(avg[10][d], 2), round(avg[50][d], 2)    # the gap from the averages as shown
+    assert np.sign(a10 - a50) == np.sign(avg[10][d] - avg[50][d])
+    p(f"{day(d)}: close / 10-day / 50-day / gap", f"{px[d]:.2f} / {a10:.2f} / {a50:.2f} / {a10 - a50:+.2f}")
+ten = px[rows[1:]]
+assert len(ten) == 10 and len(rows) == 11
+p(f"{day(up)}: the ten closes in the 10-day window add up to", f"{ten.sum():.2f}")
+p(f"{day(up)}: 10-day average = sum / 10", f"{ten.sum() / 10:.3f}")
+assert abs(ten.sum() / 10 - avg[10][up]) < 1e-9
+prev = rows[-2]
+p(f"{day(up)}: close in / close out (the low) / (in - out) / 10", f"{px[up]:.2f} / {px[low]:.2f} / {(px[up] - px[low]) / 10:.3f}")
+p(f"{day(prev)} to {day(up)}: the 10-day average rose by", f"{avg[10][up] - avg[10][prev]:.3f}")
+assert abs((px[up] - px[low]) / 10 - (avg[10][up] - avg[10][prev])) < 1e-9
+p("trading days from the low to the upward cross", tdays(low, up))
+p("close on the upward cross: above the low by", f"{pct(px[low], px[up]):+.1f}%")
+p("trading days from the high to the downward cross", tdays(high, down))
+p("close on the downward cross / below the high by", f"{px[down]:.2f} / {pct(px[high], px[down]):+.1f}%")
+
+# when each average itself turned, after the low
+rise = lambda s: s[low:][s[low:].diff() > 0].index[0]
+for n in (10, 50):
+    d = rise(avg[n])
+    p(f"{n}-day average: first day it rose after the low / trading days after", f"{day(d)} / {tdays(low, d)}")
+p("the 50-day average on the low / on the upward cross", f"{avg[50][low]:.2f} / {avg[50][up]:.2f}")
+p("the lowest 10-day average after the low", f"{day(avg[10][low:up].idxmin())} {avg[10][low:up].min():.2f}")
+
+# ------------------------------------------- the faster pair, same turns ----
+print("\n== Table 2: the same two turns, two pairs ==")
+x5 = crosses(avg[5], avg[20])
+for name, x in [("5 and 20", x5), ("10 and 50", x10)]:
+    d_dn = x[(x < 0) & (x.index > high)].index[0]
+    d_up = x[(x > 0) & (x.index > low)].index[0]
+    p(f"{name}: down cross / days after high / close / move from high",
+      f"{day(d_dn)} / {tdays(high, d_dn)} / {px[d_dn]:.2f} / {pct(px[high], px[d_dn]):+.1f}%")
+    p(f"{name}: up cross / days after low / close / move from low",
+      f"{day(d_up)} / {tdays(low, d_up)} / {px[d_up]:.2f} / {pct(px[low], px[d_up]):+.1f}%")
+
+# ------------------------------------------------- how often each pair crosses ----
+print("\n== crosses on the days both pairs have a value ==")
+start = avg[50].first_valid_index()                 # the first day of a 50-day average
+first = px.index[px.index.get_loc(start) + 1]       # a cross needs the day before as well
+p("first day a 50-day average exists / first day a cross can be counted", f"{start:%d %B %Y} / {first:%d %B %Y}")
+p("trading days counted", len(px[first:]))
+for name, x in [("5 and 20", x5[first:]), ("10 and 50", x10[first:])]:
+    gaps = pd.Series([tdays(a, b) for a, b in zip(x.index[:-1], x.index[1:])])
+    p(f"{name}: crosses / undone within 10 trading days", f"{len(x)} / {(gaps <= 10).sum()}")
+assert x10[first:].index.equals(x10.index)          # every 10/50 cross is inside the counted days
+for d, s in x10.items():
+    p(f"10 and 50: {'up' if s > 0 else 'down'} cross", f"{day(d)} {d.year}, close {px[d]:.2f}")
+late = x10["2026-08-01":]
+p("10 and 50: crosses from 1 August to the last day", len(late))
+undone = [a for a, b in zip(x10.index[:-1], x10.index[1:]) if tdays(a, b) <= 10]
+p("10 and 50: crosses undone within 10 trading days, dates", ", ".join(day(d) for d in undone))
+
+# ----------------------------------------------------------- 50 and 200 ----
+print("\n== 50 and 200 ==")
+p("first day a 200-day average exists", f"{avg[200].first_valid_index():%d %B %Y}")
+p("crosses of the 50-day and 200-day averages", len(crosses(avg[50], avg[200])))
+
+# ------------------------------------------------------------------ charts ----
 cs.apply()
-fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 3.8 * 2))
-ax1.plot(px.index, px, color=cs.MAROON, lw=0.8, label="SPY close")
-ax1.plot(sma50.index, sma50, color=cs.BLUE, label="50-day average")
-ax1.plot(sma200.index, sma200, color=cs.GREY, label="200-day average")
-for d, s in x.items():
-    ax1.axvline(d, color=cs.GREEN if s > 0 else cs.AMBER, lw=0.8, ls="--")
-ax1.set_xlabel("Date")
-ax1.set_ylabel("Price (dollars)")
-cs.title(ax1, "Golden crosses (green) and death crosses (amber), 2020 to 2025", 1)
-# each cross with how far the price had already moved from its recent extreme (Table 1)
-def cross_note(ax, d, sign, off):
-    past = px.loc[:d].iloc[-120:]
-    ext = past.idxmax() if sign < 0 else past.idxmin()
-    kind, frm = ("golden", "low") if sign > 0 else ("death", "high")
-    move = f"{100 * (px[d] / px[ext] - 1):+.1f}%".replace("-", "\u2212")
-    cs.note(ax, f"{d:%b %Y} {kind} cross:\n{move} from the {frm}", (d, px[d]), off)
-    return ext
+fig, ax = plt.subplots(figsize=(8, 5))
+w = slice("2026-01-26", "2026-04-30")
+ax.plot(px[w].index, px[w], color=cs.GREY, lw=1.2, label="Google's close")
+ax.plot(avg[10][w].index, avg[10][w], color=cs.MAROON, lw=2, label="10-day average")
+ax.plot(avg[50][w].index, avg[50][w], color=cs.BLUE, lw=2, label="50-day average")
+cs.note(ax, f"high, {day(high)}: {px[high]:.2f}", (high, px[high]), (12, 6))
+cs.note(ax, f"downward cross, {day(down)}\n{tdays(high, down)} trading days after the high", (down, avg[10][down]), (14, -80))
+cs.note(ax, f"low, {day(low)}: {px[low]:.2f}", (low, px[low]), (-14, -4))
+cs.note(ax, f"upward cross, {day(up)}\n{tdays(low, up)} trading days after the low", (up, avg[10][up]), (14, -38))
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%-d %b"))
+ax.set_xlabel("Trading day (2026)")
+ax.set_ylabel("Price (dollars)")
+cs.title(ax, "Google's two averages cross after the high and after the low")
+ax.legend()
+cs.save(fig, OUT / "turns-and-crosses.svg")
 
-
-for (d, sign), off in zip(x[:"2024"].items(), ((-20, 40), (20, -36))):
-    cross_note(ax1, d, sign, off)
-ax1.legend()
-
-win = slice("2025-01-01", "2025-09-30")
-ax2.plot(px[win].index, px[win], color=cs.MAROON, label="SPY close")
-ax2.plot(sma50[win].index, sma50[win], color=cs.BLUE, label="50-day average")
-ax2.plot(sma200[win].index, sma200[win], color=cs.GREY, label="200-day average")
-for d, s in x[win].items():
-    ax2.axvline(d, color=cs.GREEN if s > 0 else cs.AMBER, lw=0.8, ls="--")
-ax2.set_xlabel("Date (2025)")
-ax2.set_ylabel("Price (dollars)")
-cs.title(ax2, "2025 up close: the death cross after the fall, the golden cross after the recovery", 2)
-for (d, sign), off in zip(x[win].items(), ((8, -36), (-6, 30))):
-    ext = cross_note(ax2, d, sign, off)
-cs.note(ax2, f"low, {ext:%-d %b}", (ext, px[ext]), (-16, -10))
-ax2.set_ylim(px[win].min() - 70, px[win].max() + 30)
-ax2.legend()
-
-cs.save(fig, OUT / "sma_cross.svg")
-print(f"\nchart -> {OUT / 'sma_cross.svg'}")
+fig, ax = plt.subplots(figsize=(8, 5))
+w = slice(start, None)
+ax.plot(px[w].index, px[w], color=cs.GREY, lw=1.0, label="Google's close")
+ax.plot(avg[10][w].index, avg[10][w], color=cs.MAROON, lw=1.8, label="10-day average")
+ax.plot(avg[50][w].index, avg[50][w], color=cs.BLUE, lw=1.8, label="50-day average")
+ax.scatter(x10.index, avg[10][x10.index], color=cs.AMBER, s=40, zorder=4, label="a cross of the two averages")
+cs.note(ax, f"{len(late)} crosses from 1 August", (late.index[0], avg[10][late.index[0]]), (30, -90), dot=False)
+ax.set_xlim(px[w].index[0], px.index[-1])   # stop at the last close, 23 October 2026
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
+ax.set_xlabel("Trading day (2026)")
+ax.set_ylabel("Price (dollars)")
+cs.title(ax, "Every cross of Google's 10-day and 50-day averages, January to October 2026")
+ax.legend()
+cs.save(fig, OUT / "every-cross.svg")
