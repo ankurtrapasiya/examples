@@ -218,6 +218,22 @@ ax.axis("off")
 cs.title(ax, "Reward +1 per step: values and greedy actions")
 cs.save(fig, OUT / "plus-one-grid.svg")
 
+# The reading map beside the text: the 4x4 grid with its state numbers and the two end corners, no values.
+# Each square's fill has the gid cell-r-c, so the page can outline the state a phrase names. No title.
+fig, ax = plt.subplots(figsize=(3.4, 3.4))
+for cell in range(16):
+    r, col = divmod(cell, 4)
+    end = cell in (0, 15)
+    ax.add_patch(plt.Rectangle((col, 3 - r), 1, 1, facecolor=cs.GREY, alpha=0.35 if end else 0,
+                               edgecolor="none", gid=f"cell-{r}-{col}"))
+    ax.add_patch(plt.Rectangle((col, 3 - r), 1, 1, facecolor="none", edgecolor=cs.GREY, lw=0.8))
+    ax.text(col + 0.5, 3 - r + 0.5, "end" if end else str(cell), ha="center", va="center", fontsize=15)
+ax.set_xlim(-0.03, 4.03)
+ax.set_ylim(-0.03, 4.03)
+ax.set_aspect("equal")
+ax.axis("off")
+cs.save(fig, OUT / "map.svg")
+
 # Figure 2: corridor, value of the start against the probability of right
 fig, ax = plt.subplots(figsize=(8, 4.2))
 show = (grid >= 0.05) & (grid <= 0.95)

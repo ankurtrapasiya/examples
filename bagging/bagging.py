@@ -135,6 +135,12 @@ for k in range(len(preds)):
     drawn = train.iloc[sorted(set(s))]
     ans = drawn[e.apply(drawn[["feature"]].values) == lf]
     p(f"tree {k + 1}: drawn rows in the leaf that answers", ", ".join(f"{day(d)} {ans.feature[d]:+.2f} {ans.label[d]:+.2f}" for d in ans.index))
+# Table 3's draw columns: the three training days with the highest features, in date order.
+high3 = train.feature.nlargest(3).index.sort_values()
+p("the three highest features: day, feature", ", ".join(f"{day(d)} {train.feature[d]:+.2f}" for d in high3))
+for k, s in enumerate(bag.estimators_samples_, 1):
+    drew = np.bincount(s, minlength=N)
+    p(f"tree {k}: times drawn, " + ", ".join(day(d) for d in high3), " / ".join(str(drew[train.index.get_loc(d)]) for d in high3))
 top = in_leaf.index[0]                   # the row the single tree answers from
 p(f"trees whose sample drew {day(top)} (feature {train.feature[top]:+.2f})", [k + 1 for k, s in enumerate(bag.estimators_samples_) if train.index.get_loc(top) in s])
 

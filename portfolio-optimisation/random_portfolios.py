@@ -152,6 +152,8 @@ for name, row in tl.iterrows():
 rank10, rankl = t10.sharpe.rank(ascending=False).astype(int), tl.sharpe.rank(ascending=False).astype(int)
 for name in PORTFOLIOS:
     p(f"{name}: place by Sharpe ratio, ten days -> later days", f"{rank10[name]} -> {rankl[name]}")
+mrank10, mrankl = t10["mean"].rank(ascending=False).astype(int), tl["mean"].rank(ascending=False).astype(int)
+p("All Netflix: place by mean return of the seven, ten days -> later days", f"{mrank10['All Netflix']} -> {mrankl['All Netflix']}")
 assert (tl.sd["A third in each"] <= tl.sd).all() and (tl.sd < tl.sd["60% Apple"]).sum() == 1   # lowest and second lowest risk of the seven
 assert list(mean10.sort_values().index) == ["apple", "ms", "netflix"] == list(later.mean().sort_values().index)[::-1]   # the order of the means reversed
 assert list(sd10.sort_values().index) == ["apple", "ms", "netflix"] == list(later.std().sort_values().index)             # the order of the risks did not

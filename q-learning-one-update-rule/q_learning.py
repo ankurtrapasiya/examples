@@ -194,6 +194,26 @@ ax.text(6, 3.62, f"Sarsa, {len(spath) - 1} steps", ha="center", va="bottom", fon
 ax.text(6, 1.62, f"Q-learning, {len(qpath) - 1} steps", ha="center", va="bottom", fontsize=9, color=cs.MAROON)
 cs.save(fig, OUT / "paths.svg")
 
+# ------------------------------------------------------------ the reading map beside the text ----
+# The bare grid: S, G and the cliff. Each square's fill has the gid cell-r-c, so the page can outline
+# the square a phrase in the text names. No title: the page labels it.
+fig, ax = plt.subplots(figsize=(6.4, 2.6))
+for r in range(ROWS):
+    for c in range(COLS):
+        x, y = c, ROWS - r - 1
+        cliff = r == 3 and 1 <= c <= 10
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor=cs.GREY, alpha=0.45 if cliff else 0,
+                                   edgecolor="none", gid=f"cell-{r}-{c}"))
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor="none", edgecolor=cs.GREY, lw=0.6))
+for (r, c), tag in ((START, "S"), (GOAL, "G")):
+    ax.text(c + 0.5, ROWS - r - 0.5, tag, ha="center", va="center", fontsize=26, fontweight="bold")
+ax.text(6, 0.5, "cliff", ha="center", va="center", fontsize=24)
+ax.set_xlim(-0.05, COLS + 0.05)
+ax.set_ylim(-0.05, ROWS + 0.05)
+ax.set_aspect("equal")
+ax.axis("off")
+cs.save(fig, OUT / "map.svg")
+
 # ------------------------------------------------------------ figure 2: rewards per episode ----
 fig, ax = plt.subplots(figsize=(8, 4))
 ep = np.arange(1, EPISODES + 1)

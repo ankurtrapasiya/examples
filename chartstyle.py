@@ -104,6 +104,17 @@ def save(fig, path):
     print("wrote", path)
 
 
+def layers(path, label, values, start=0):
+    """A slider over a saved chart: draw step k's artists with gid=f"layer-{k}", one step per value.
+    Without script only the start step shows; the page adds the slider (src/pages/posts/[...slug].astro)."""
+    svg = path.read_text()
+    for k in range(len(values)):
+        if k != start:
+            svg = svg.replace(f'<g id="layer-{k}">', f'<g id="layer-{k}" style="display: none">')
+    meta = {"label": label, "start": start, "values": [str(v) for v in values]}
+    path.write_text(svg.replace("</svg>", f'<metadata id="chart-layers">{json.dumps(meta)}</metadata></svg>', 1))
+
+
 def _place_legends(fig):
     """A legend never covers data. Matplotlib's "best" picks the emptiest corner; if every corner
     has data under it, the legend moves below the panel, in a row, under the x-axis title."""

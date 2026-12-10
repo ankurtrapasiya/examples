@@ -145,7 +145,10 @@ ax.plot(px[w].index, px[w], color=cs.GREY, lw=1.0, label="Google's close")
 ax.plot(avg[10][w].index, avg[10][w], color=cs.MAROON, lw=1.8, label="10-day average")
 ax.plot(avg[50][w].index, avg[50][w], color=cs.BLUE, lw=1.8, label="50-day average")
 ax.scatter(x10.index, avg[10][x10.index], color=cs.AMBER, s=40, zorder=4, label="a cross of the two averages")
-cs.note(ax, f"{len(late)} crosses from 1 August", (late.index[0], avg[10][late.index[0]]), (30, -90), dot=False)
+cs.note(ax, f"{len(late)} crosses from 1 August", (late.index[0], avg[10][late.index[0]]), (30, -120), dot=False)
+# the four crosses undone within ten trading days, named in the text
+for d, off in zip(undone, [(-30, -95), (-14, 30), (0, -62), (0, 30)]):
+    cs.note(ax, day(d), (d, avg[10][d]), off, dot=False)
 ax.set_xlim(px[w].index[0], px.index[-1])   # stop at the last close, 23 October 2026
 ax.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
 ax.set_xlabel("Trading day (2026)")

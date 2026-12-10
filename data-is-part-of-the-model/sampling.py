@@ -12,6 +12,7 @@ date, downloaded once from Yahoo Finance by examples/fetch_recent.py and kept in
 to this file, so the numbers never move.
 Run:  uv run examples/data-is-part-of-the-model/sampling.py
 """
+import re
 import sys
 from pathlib import Path
 
@@ -186,3 +187,42 @@ ax.set_ylabel("Nvidia's closing price ($)")
 cs.title(ax, "The test rows of two splits of the same 250 rows")
 ax.legend()
 cs.save(fig, OUT / "two-splits.svg")
+
+# Figure 2: a slider over the 241 runs of ten rows. Step s shows run s's ten dots and its line;
+# the page turns the steps into a slider (cs.layers). Without script the chart shows the last run, Table 1.
+def into_layer(path, gid, k):
+    """Wrap the group `gid` (a note, which keeps its own id for its style) in the group layer-k."""
+    svg = path.read_text()
+    i = svg.index(f'<g id="{gid}">')
+    depth, j = 0, i
+    while True:
+        tag = re.compile(r"<g[ >]|</g>").search(svg, j)
+        depth += -1 if tag.group() == "</g>" else 1
+        j = tag.end()
+        if depth == 0:
+            break
+    return svg[:i] + f'<g id="layer-{k}">' + svg[i:j] + "</g>" + svg[j:]
+
+
+fig, ax = plt.subplots(figsize=(8, 5.4))
+lim = np.ceil(max(rows.feature.abs().max(), rows.label.abs().max())) + 0.5
+xs = np.array([-lim, lim])
+ax.scatter(rows.feature, rows.label, color=cs.GREY, s=10, alpha=0.5, zorder=1, label="_")
+for s, end in enumerate(runs.index):
+    run = rows.loc[:end].tail(10)
+    a, b = runs.intercept[end], runs.slope[end]
+    ax.scatter(run.feature, run.label, color=cs.MAROON, s=36, zorder=3, label="_", gid=f"layer-{s}")
+    ax.plot(xs, a + b * xs, color=cs.MAROON, lw=2, zorder=2, label="_", gid=f"layer-{s}")
+    extra = ", the lowest of the 241" if end == runs.slope.idxmin() else ", the highest of the 241" if end == runs.slope.idxmax() else ""
+    ax.annotate(minus(f"ten rows to {day(end)} {end:%Y}: slope {b:+.2f}{extra}"), (0.02, 0.97), xycoords="axes fraction",
+                ha="left", va="top", fontsize=9, gid=f"chart-note-run{s}")
+ax.set_xlim(-lim, lim)
+ax.set_ylim(-lim, lim)
+ax.set_xlabel("Nvidia's return that day, the feature (%)")
+ax.set_ylabel("Nvidia's return the next day, the label (%)")
+cs.title(ax, "Every run of ten rows in the year, and the line trained on it")
+path = OUT / "every-run.svg"
+cs.save(fig, path)
+for s in range(len(runs)):
+    path.write_text(into_layer(path, f"chart-note-run{s}", s))
+cs.layers(path, "Ten rows to", [f"{d.day} {d:%b %Y}" for d in runs.index], start=len(runs) - 1)

@@ -129,6 +129,7 @@ lev = round(1.5 * round(loss, 2), 2)   # the post's step: 1.5 times the loss, fr
 p("with $15,000 borrowed, $15,000 in each: weights add up to", f"{45_000 / 30_000:.0%}")
 p("  1.5 x the loss", f"1.5 x {abs(loss):,.2f} = {abs(lev):,.2f}")
 p("  gain or loss in dollars / in percent of its own $30,000", f"{lev:+,.2f} / {100 * lev / start.sum():+.2f}%")
+p("  worth on 4 November: $45,000 plus the gain or loss", f"{45_000 + lev:,.2f}")
 
 # ---------------------------------------------------------------- turnover ----
 print("\n== turnover on 4 November, from the weights the ten days left ==")

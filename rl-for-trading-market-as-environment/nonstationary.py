@@ -236,6 +236,29 @@ def main():
     ax.legend()
     cs.save(fig, OUT / "shortcut.svg")
 
+    # The reading map beside the text: the shortcut maze with its row and column numbers, the gap
+    # hatched. Each square's fill has the gid cell-r-c, so the page can outline the square a "(r, c)"
+    # in the text names. No title: the page labels it.
+    fig, ax = plt.subplots(figsize=(4.6, 3.4))
+    for r in range(ROWS):
+        for c in range(COLS):
+            x, y = c, ROWS - r - 1
+            ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor=cs.GREY, alpha=0.6 if (r, c) in WALL_AFTER else 0.25 if (r, c) == GAP else 0,
+                                       edgecolor="none", gid=f"cell-{r}-{c}"))
+            ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor="none", edgecolor=cs.GREY, lw=0.6,
+                                       hatch="////" if (r, c) == GAP else None))
+    for (r, c), tag in ((START, "S"), (GOAL, "G")):
+        ax.text(c + 0.5, ROWS - r - 0.5, tag, ha="center", va="center", fontsize=17, fontweight="bold")
+    for r in range(ROWS):
+        ax.text(-0.2, ROWS - r - 0.5, str(r), ha="right", va="center", fontsize=16)
+    for c in range(COLS):
+        ax.text(c + 0.5, ROWS + 0.15, str(c), ha="center", va="bottom", fontsize=16)
+    ax.set_xlim(-0.8, COLS + 0.05)
+    ax.set_ylim(-0.05, ROWS + 0.8)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    cs.save(fig, OUT / "map.svg")
+
 
 if __name__ == "__main__":
     main()

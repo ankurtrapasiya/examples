@@ -13,6 +13,7 @@ before the post's date, downloaded once from Yahoo Finance by examples/fetch_rec
 in prices.csv next to this file, so the numbers never move.
 Run:  uv run examples/nearest-neighbours/knn.py
 """
+import re
 import sys
 from pathlib import Path
 
@@ -172,3 +173,83 @@ ax.set_ylabel("Tesla's return the day before (%)")
 cs.title(ax, "Ten rows of Tesla and the three nearest to 25 September")
 ax.legend()
 cs.save(fig, OUT / "ten-rows.svg")
+
+# ------------------------------------------------ the reading map beside the text ----
+# The ten training rows and the new row, each dot labelled with its day. Around each training dot an
+# invisible square has the gid cell-0-k (k = the row's place in Table 1, 11 Sep first), so the page can
+# outline the dot a phrase in the text names. No title: the page labels it.
+fig, ax = plt.subplots(figsize=(4.4, 4.0))
+H = 0.3                                                  # half the side of the square around a dot
+LEFT, BELOW, ABOVE = {14}, {11}, {24}                    # labels moved so they do not touch a nearby dot
+for k, d in enumerate(ten.index):
+    x, y = ten.ret[d], ten.before[d]
+    ax.add_patch(plt.Rectangle((x - H, y - H), 2 * H, 2 * H, facecolor=cs.GREY, alpha=0, edgecolor="none", gid=f"cell-0-{k}"))
+    ax.scatter(x, y, s=70, color=cs.BLUE if classes[k] == "up" else cs.MAROON, zorder=3, label="_")
+    dx = 0 if d.day in ABOVE else -0.34 if d.day in LEFT else 0.34
+    dy = 0.25 if d.day in ABOVE else -0.1 if d.day in BELOW else 0.1
+    ax.text(x + dx, y + dy, str(d.day), fontsize=17, ha="center" if d.day in ABOVE else "right" if d.day in LEFT else "left",
+            va="top" if d.day in BELOW else "bottom")
+ax.scatter(q[0, 0], q[0, 1], s=170, marker="*", color=cs.PURPLE, zorder=4, label="_")
+ax.text(q[0, 0] - 0.34, q[0, 1] - 0.1, str(new.index[0].day), fontsize=17, ha="right", va="top", color=cs.PURPLE)
+ax.set_aspect("equal")
+ax.set_xlim(-2.9, 3.9)
+ax.set_ylim(-2.3, 3.8)
+ax.axhline(0, color=cs.GREY, lw=0.6, zorder=1)
+ax.axvline(0, color=cs.GREY, lw=0.6, zorder=1)
+ax.set_xticks([])
+ax.set_yticks([])
+ax.set_xlabel("Return that day (%)", fontsize=16)
+ax.set_ylabel("Return the day before (%)", fontsize=16)
+cs.save(fig, OUT / "map.svg")
+
+# ------------------------------------------------ Figure 2: a slider over k ----
+# The ten rows again; step k rings the k nearest rows, joins them to 25 September and labels the
+# prediction. The page turns the steps into a slider (cs.layers); without script the chart shows k = 1.
+KS = [1, 3, 5, 10]
+
+
+def into_layer(path, gid, k):
+    """Wrap the group `gid` (a note, which keeps its own id for its style) in the group layer-k."""
+    svg = path.read_text()
+    i = svg.index(f'<g id="{gid}">')
+    depth, j = 0, i
+    while True:
+        tag = re.compile(r"<g[ >]|</g>").search(svg, j)
+        depth += -1 if tag.group() == "</g>" else 1
+        j = tag.end()
+        if depth == 0:
+            break
+    path.write_text(svg[:i] + f'<g id="layer-{k}">' + svg[i:j] + "</g>" + svg[j:])
+
+
+fig, ax = plt.subplots(figsize=(8, 6))
+for name, colour in [("up", cs.BLUE), ("down", cs.MAROON)]:
+    part = ten[classes == name]
+    ax.scatter(part.ret, part.before, s=60, color=colour, alpha=0.85, zorder=3, label=f"a training row: the next day closed {name}")
+ax.scatter(q[0, 0], q[0, 1], s=140, marker="*", color=cs.PURPLE, zorder=4, label="the new row, 25 September")
+for i, d in enumerate(ten.index):
+    off = (-11, 0) if d.day == 14 else (0, 11) if d.day == 24 else (0, -12) if d.day == 11 else (11, 0)
+    ax.annotate(day(d), (X[i, 0], X[i, 1]), xytext=off, textcoords="offset points", fontsize=8,
+                ha="right" if off[0] < 0 else "left" if off[0] > 0 else "center",
+                va="top" if off[1] < 0 else "bottom" if off[1] > 0 else "center")
+for s, k in enumerate(KS):
+    nk = order[:k]
+    ax.scatter(X[nk, 0], X[nk, 1], s=260, facecolors="none", edgecolors=cs.PURPLE, lw=1.4, zorder=2, label="_", gid=f"layer-{s}")
+    for i in nk:
+        ax.plot([q[0, 0], X[i, 0]], [q[0, 1], X[i, 1]], color=cs.GREY, lw=1, zorder=1, label="_", gid=f"layer-{s}")
+    pred = ten.label.to_numpy()[nk].mean()
+    p(f"Figure 2, k = {k}: nearest days / prediction", f"{days(ten.index[nk])} / {pred:+.2f}")
+    ax.annotate(minus(f"k = {k}: the prediction for 25 September is {pred:+.2f}%"), (0.02, 0.03), xycoords="axes fraction",
+                ha="left", va="bottom", fontsize=9, gid=f"chart-note-k{k}")
+ax.set_aspect("equal")
+ax.set_xlim(-3.6, 4.2)
+ax.set_ylim(-3.0, 4.8)                                  # room for the legend above the rows
+ax.set_xlabel("Tesla's return that day (%)")
+ax.set_ylabel("Tesla's return the day before (%)")
+cs.title(ax, "The k nearest rows to 25 September and the prediction")
+ax.legend()
+path = OUT / "k-slider.svg"
+cs.save(fig, path)
+for s, k in enumerate(KS):
+    into_layer(path, f"chart-note-k{k}", s)
+cs.layers(path, "Neighbours:", KS, start=0)

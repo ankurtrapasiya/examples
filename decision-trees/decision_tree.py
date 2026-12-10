@@ -189,3 +189,49 @@ ax.set_ylabel("The next day closed")
 cs.title(ax, "Ten rows of Netflix: the four thresholds of the fully grown tree")
 ax.legend()
 cs.save(fig, OUT / "ten-rows.svg")
+
+# ------------------------------------------------ the reading map beside the text ----
+# The fully grown tree on the ten rows, drawn top down with every leaf on the bottom row: each question
+# node has the gid cell-1-k (k in the order of the library's nodes), each leaf cell-0-k (k from the
+# lowest returns to the highest), and each leaf lists its days, one per line, so the page can outline
+# what a phrase in the text names. Sizes are in inches (aspect equal), so the type fits the boxes. No title.
+t_ = full.tree_
+leaves = sorted((i for i in range(t_.node_count) if t_.children_left[i] == -1),
+                key=lambda i: ten.ret[leaf == i].min())
+questions = [i for i in range(t_.node_count) if t_.children_left[i] != -1]
+depth = {0: 0}
+for i in range(t_.node_count):
+    for ch in (t_.children_left[i], t_.children_right[i]):
+        if ch != -1:
+            depth[ch] = depth[i] + 1
+COL, LW, LH, QW, QH, ROW = 0.68, 0.63, 1.4, 0.66, 0.48, 0.74      # leaf column step, box sizes, question row step
+xpos = {i: COL / 2 + k * COL for k, i in enumerate(leaves)}    # leaves left to right, lowest return first
+for i in sorted(questions, key=lambda i: -depth[i]):             # a question sits above the middle of its children
+    xpos[i] = (xpos[t_.children_left[i]] + xpos[t_.children_right[i]]) / 2
+top = LH + 0.25 + ROW * max(depth[i] for i in questions) + QH / 2
+ypos = {i: top - depth[i] * ROW for i in questions}
+fig, ax = plt.subplots(figsize=(3.4, 3.8))
+for i in questions:
+    x, y = xpos[i], ypos[i]
+    ax.add_patch(plt.Rectangle((x - QW / 2, y - QH / 2), QW, QH, facecolor=cs.GREY, alpha=0.15, edgecolor=cs.GREY,
+                               lw=0.8, gid=f"cell-1-{questions.index(i)}"))
+    ax.text(x, y, minus(f"above\n{t_.threshold[i]:.2f}?"), ha="center", va="center", fontsize=12, linespacing=1.15)
+    for ch, answer in ((t_.children_left[i], "no"), (t_.children_right[i], "yes")):
+        y2 = LH if ch in leaves else ypos[ch] + QH / 2
+        ax.plot([x, xpos[ch]], [y - QH / 2, y2], color=cs.GREY, lw=0.8)
+        mx, my = (x + xpos[ch]) / 2, (y - QH / 2 + y2) / 2
+        ax.text(mx + (-0.06 if answer == "no" else 0.06), my, answer, fontsize=10.5, color=cs.GREY,
+                ha="right" if answer == "no" else "left", va="center")
+for k, i in enumerate(leaves):
+    part = ten[leaf == i]
+    says_i = part.label.iloc[0]
+    colour = cs.BLUE if says_i == "up" else cs.MAROON
+    ax.add_patch(plt.Rectangle((xpos[i] - LW / 2, 0), LW, LH, facecolor=colour, alpha=0.12, edgecolor=colour,
+                               lw=0.8, gid=f"cell-0-{k}"))
+    ax.text(xpos[i], LH - 0.08, says_i, ha="center", va="top", fontsize=12.5, fontweight="bold", color=colour)
+    ax.text(xpos[i], LH - 0.34, "\n".join(day(d) for d in part.index), ha="center", va="top", fontsize=11, linespacing=1.25)
+ax.set_xlim(-0.02, COL * len(leaves) + 0.02)
+ax.set_ylim(-0.02, top + QH / 2 + 0.02)
+ax.set_aspect("equal")
+ax.axis("off")
+cs.save(fig, OUT / "map.svg")

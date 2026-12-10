@@ -14,6 +14,7 @@ before the post's date, downloaded once from Yahoo Finance by examples/fetch_rec
 in prices.csv next to this file, so the numbers never move.
 Run:  uv run examples/boosting/boosting.py
 """
+import re
 import sys
 from pathlib import Path
 
@@ -150,24 +151,56 @@ p("training error never rises from one round to the next", "True")
 
 # -------------------------------------------------------------------- charts ----
 cs.apply()
-# Figure 1: the ten rows and the predictions after 1, 10 and 100 rounds
+# Figure 1: the ten rows, the average guess, the line after 1 round and, one step of the slider
+# each, the line after more rounds (cs.layers). Without script the chart shows 100 rounds.
+STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 300]
+
+
+def into_layer(path, gid, k):
+    """Wrap the group `gid` (a note, which keeps its own id for its style) in the group layer-k."""
+    svg = path.read_text()
+    i = svg.index(f'<g id="{gid}">')
+    depth, j = 0, i
+    while True:
+        tag = re.compile(r"<g[ >]|</g>").search(svg, j)
+        depth += -1 if tag.group() == "</g>" else 1
+        j = tag.end()
+        if depth == 0:
+            break
+    path.write_text(svg[:i] + f'<g id="layer-{k}">' + svg[i:j] + "</g>" + svg[j:])
+
+
 fig, ax = plt.subplots(figsize=(8, 4.2))
 grid = pd.DataFrame({"ret": np.linspace(ten.ret.min() - 0.3, ten.ret.max() + 0.3, 600)})
 stages = list(many.staged_predict(grid))
 ax.axhline(start, color=cs.GREY, lw=1.2, ls="--", label="round 0: the average guess")
-for k, colour in [(1, cs.PURPLE), (10, cs.BLUE), (100, cs.MAROON)]:
-    ax.plot(grid.ret, stages[k - 1], color=colour, lw=1.8, label=f"after {k} round{'s' if k > 1 else ''}")
+ax.plot(grid.ret, stages[0], color=cs.PURPLE, lw=1.4, label="after 1 round")
+ax.plot([], [], color=cs.MAROON, lw=1.8, label="after the number of rounds on the slider")
 ax.scatter(ten.ret, ten.label, s=40, color=cs.AMBER, zorder=4,
            label="a training row: the next day's return")
-cs.note(ax, f"{day(d_new)}, {new.ret[d_new]:+.2f}%: {on_new[99][0]:+.3f} after 100 rounds".replace("-", "−"),
-        (new.ret[d_new], on_new[99][0]), (-20, 30))
-cs.note(ax, f"{day(d0)}: {staged[99][0]:+.3f} after 100 rounds".replace("-", "−"),
-        (ten.ret[d0], staged[99][0]), (25, -22))
+for s, k in enumerate(STEPS):
+    rounds = f"{k} round{'s' if k > 1 else ''}"
+    ax.plot(grid.ret, stages[k - 1], color=cs.MAROON, lw=1.8, label="_", gid=f"layer-{s}")
+    # a note's text keeps its own id (for its style) and is wrapped into the layer after saving;
+    # its arrow and its dot are drawn apart from the text, so they take the layer's id here
+    for name, xy, off, text in [("new", (new.ret[d_new], on_new[k - 1][0]), (-20, 30), f"{day(d_new)}, {new.ret[d_new]:+.2f}%: {on_new[k - 1][0]:+.3f} after {rounds}"),
+                                ("d0", (ten.ret[d0], staged[k - 1][0]), (25, -22), f"{day(d0)}: {staged[k - 1][0]:+.3f} after {rounds}")]:
+        ax.plot(*([v] for v in xy), "o", ms=4.5, color=cs.INK, label="_", zorder=5, gid=f"layer-{s}")
+        a = cs.note(ax, text.replace("-", "−"), xy, off, dot=False)
+        a.set_gid(f"chart-note-{name}{s}")
+        a.arrow_patch.set_gid(f"layer-{s}")
+    p(f"Figure 1, after {rounds}: {day(d_new)} / {day(d0)}", f"{on_new[k - 1][0]:+.3f} / {staged[k - 1][0]:+.3f}")
+ax.set_ylim(top=1.8)                                      # room for the note of 13 October at 300 rounds
 ax.set_xlabel("Costco's return that day (%)")
 ax.set_ylabel("Next day's return (%)")
-cs.title(ax, "Ten rows of Costco: the prediction after 1, 10 and 100 rounds")
+cs.title(ax, "Ten rows of Costco: the prediction round by round")
 ax.legend()
-cs.save(fig, OUT / "rounds-ten-rows.svg")
+path = OUT / "rounds-ten-rows.svg"
+cs.save(fig, path)
+for s in range(len(STEPS)):
+    into_layer(path, f"chart-note-new{s}", s)
+    into_layer(path, f"chart-note-d0{s}", s)
+cs.layers(path, "Rounds:", STEPS, start=STEPS.index(100))
 
 # Figure 2: training and test error by number of rounds, on the year
 fig, ax = plt.subplots(figsize=(8, 4.2))
