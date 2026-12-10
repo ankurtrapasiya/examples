@@ -15,6 +15,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chartstyle as cs  # noqa: E402
@@ -175,27 +176,28 @@ cs.save(fig, OUT / "sweeps.svg")
 TAGS = {A: "A", A2: "A′", B: "B", B2: "B′"}
 
 
-def board(ax, V=None, ring=None):
+def board(ax, V=None, ring=None, top=None, small=False):
     """The 5x5 grid, row 1 at the top. With V, each square is tinted by its value (green above 0,
     maroon below) and shows it to one decimal; `ring` outlines squares the text points at."""
-    top = max(abs(V).max(), 1e-9) if V is not None else 1
+    top = top or (max(abs(V).max(), 1e-9) if V is not None else 1)
     for r, c in STATES:
         x, y = c, N - 1 - r
         fill, alpha = "none", 1
         if V is not None:
             fill, alpha = (cs.GREEN if V[r, c] >= 0 else cs.MAROON), 0.08 + 0.5 * abs(V[r, c]) / top
-        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor=fill, alpha=alpha, edgecolor="none"))
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor=fill, alpha=alpha, edgecolor="none", gid=f"cell-{r}-{c}"))
         ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor="none", edgecolor=cs.INK, lw=0.8))
         if (r, c) in TAGS:
-            ax.text(x + 0.08, y + 0.92, TAGS[(r, c)], fontsize=10, fontweight="bold", va="top")
+            ax.text(x + 0.06, y + 0.94, TAGS[(r, c)], fontsize=11 if small else 12, fontweight="bold", va="top")
         if V is not None:
-            ax.text(x + 0.5, y + 0.42, f"{V[r, c]:.1f}".replace("-", "−"), ha="center", va="center", fontsize=11)
+            ax.text(x + 0.5, y + (0.36 if small else 0.42), f"{V[r, c]:.1f}".replace("-", "−"), ha="center", va="center", fontsize=13, gid=f"val-{r}-{c}")
     for r, c in ring or []:
         ax.add_patch(plt.Rectangle((c + 0.04, N - 1 - r + 0.04), 0.92, 0.92, facecolor="none", edgecolor=cs.BLUE, lw=2.2))
     for i in range(N):                                   # row numbers on the left, column numbers on top
-        ax.text(-0.15, N - 0.5 - i, str(i + 1), ha="right", va="center", fontsize=9)
-        ax.text(i + 0.5, N + 0.12, str(i + 1), ha="center", va="bottom", fontsize=9)
-    ax.text(-0.15, N + 0.12, "row / column", ha="right", va="bottom", fontsize=8)
+        ax.text(-0.15, N - 0.5 - i, str(i + 1), ha="right", va="center", fontsize=12 if small else 11)
+        ax.text(i + 0.5, N + 0.12, str(i + 1), ha="center", va="bottom", fontsize=12 if small else 11)
+    if not small:
+        ax.text(-0.15, N + 0.12, "row / column", ha="right", va="bottom", fontsize=9)
     ax.set_xlim(-0.9, N + 0.1)
     ax.set_ylim(-0.1, N + 0.5)
     ax.set_aspect("equal")
@@ -206,23 +208,30 @@ def centre_of(s):
     return s[1] + 0.5, N - 1 - s[0] + 0.5
 
 
+def rewards_on(ax, small=False):
+    """Each reward where it belongs. A reward goes with a move, not a square: the edge pays -1 for a move into it
+    (an amber border), every move from A or B pays +10 or +5 (in the square, on its jump arrow), any other move 0."""
+    ax.add_patch(plt.Rectangle((0, 0), N, N, facecolor="none", edgecolor=cs.AMBER, lw=3 if small else 4, zorder=4))
+    for s, s2, rew in ((A, A2, "+10"), (B, B2, "+5")):
+        (x0, y0), (x1, y1) = centre_of(s), centre_of(s2)
+        ax.annotate("", (x1 + 0.1, y1 + 0.15), (x0 + 0.1, y0 - 0.15),
+                    arrowprops={"arrowstyle": "-|>", "color": cs.MAROON, "lw": 1.6 if small else 2, "connectionstyle": "arc3,rad=0.35"})
+        ax.text(x0 + 0.46, y0 + 0.46, rew, fontsize=9 if small else 12, fontweight="bold", color=cs.MAROON, ha="right", va="top")
+
+
 # Figure 1: the rules on the board
-fig, ax = plt.subplots(figsize=(6, 6.2))
+fig, ax = plt.subplots(figsize=(6, 6.4))
 board(ax)
-for s, s2, rew, (lx, ly) in ((A, A2, "+10", (0.5, 1.5)), (B, B2, "+5", (4.5, 3.5))):   # labels in clear squares
-    (x0, y0), (x1, y1) = centre_of(s), centre_of(s2)
-    ax.annotate("", (x1 + 0.1, y1 + 0.15), (x0 + 0.1, y0 - 0.15),
-                arrowprops={"arrowstyle": "-|>", "color": cs.MAROON, "lw": 2, "connectionstyle": "arc3,rad=0.35"})
-    ax.text(lx, ly, f"any action\nfrom {TAGS[s]}:\n{rew}", fontsize=9, color=cs.MAROON, va="center", ha="center")
+rewards_on(ax)
 cx, cy = centre_of(CENTRE)
 for dx, dy in ((0, 0.42), (0, -0.42), (0.42, 0), (-0.42, 0)):
     ax.annotate("", (cx + dx, cy + dy), (cx, cy), arrowprops={"arrowstyle": "-|>", "color": cs.BLUE, "lw": 1.6})
-ax.text(cx, cy - 0.62, "a move: reward 0", ha="center", va="top", fontsize=9, color=cs.BLUE)
+ax.text(cx, cy - 0.58, "reward 0", ha="center", va="top", fontsize=11, color=cs.BLUE)
 kx, ky = centre_of((4, 4))
-ax.annotate("", (kx, ky - 0.18), (kx, ky + 0.25), arrowprops={"arrowstyle": "-|>", "color": cs.AMBER, "lw": 1.6})
-ax.plot([kx - 0.3, kx + 0.3], [ky - 0.5, ky - 0.5], color=cs.AMBER, lw=3)
-ax.text(kx, ky - 0.62, "off the grid: −1, stays", ha="center", va="top", fontsize=9, color=cs.AMBER)
-ax.set_ylim(-0.7, N + 0.5)
+ax.annotate("", (kx, ky - 0.5), (kx, ky + 0.1), arrowprops={"arrowstyle": "-|>", "color": cs.AMBER, "lw": 1.6})
+ax.text(N / 2, -0.25, "+10, +5: any action from A or B, and the agent jumps\namber edge: a move into it pays −1, and the agent stays\nany other move: 0",
+        ha="center", va="top", fontsize=11, linespacing=1.5)
+ax.set_ylim(-1.5, N + 0.5)
 cs.title(ax, "The gridworld's rules: two jumps, ordinary moves and the edge")
 cs.save(fig, OUT / "rules.svg")
 
@@ -233,11 +242,36 @@ ax.add_patch(plt.Rectangle((CENTRE[1], N - 1 - CENTRE[0]), 1, 1, facecolor="none
 cs.title(ax, "The value of each square under the random policy, discount rate 0.9")
 cs.save(fig, OUT / "values.svg")
 
-# Figure 3: the same board after the first sweep
+# The reading map (demo, branch sweep-slider): the value board on its own, shown beside the text; the page
+# lights the square a sentence names.
+fig, ax = plt.subplots(figsize=(3.4, 3.5))
+board(ax, V, small=True)
+cs.save(fig, OUT / "map.svg")
+# The rules map, for the sections before values are taught: each reward where it belongs, no values.
+fig, ax = plt.subplots(figsize=(3.4, 3.8))
+board(ax, small=True)
+rewards_on(ax, small=True)
+ax.text(N / 2, -0.2, "amber edge −1 · other moves 0", ha="center", va="top", fontsize=11)
+ax.set_ylim(-0.75, N + 0.5)
+cs.save(fig, OUT / "map-rules.svg")
+# The best policy's values, for the section on the optimal policy.
+fig, ax = plt.subplots(figsize=(3.4, 3.5))
+board(ax, Vs, small=True)
+cs.save(fig, OUT / "map-optimal.svg")
+
+# Figure 3: the board sweep by sweep. The SVG shows sweep 1; every sweep's 25 values ride along as JSON,
+# and the page adds a slider that rewrites each square's number and tint (demo, branch sweep-slider).
+TOP = max(abs(h).max() for h in hist)                    # one colour scale for every sweep
 fig, ax = plt.subplots(figsize=(6, 6.2))
-board(ax, hist[1])
-cs.title(ax, "The value of each square after the first sweep")
-cs.save(fig, OUT / "first-sweep.svg")
+board(ax, hist[1], top=TOP)
+cs.title(ax, "The value of each square, sweep by sweep")
+path = OUT / "first-sweep.svg"
+cs.save(fig, path)
+frames = {"label": "Sweep", "start": 1, "top": round(float(TOP), 4), "pos": cs.css_colour(cs.GREEN), "neg": cs.css_colour(cs.MAROON),
+          "cells": [f"{r}-{c}" for r, c in STATES], "frames": [[round(float(h[s]), 4) for s in STATES] for h in hist],
+          # the numbers as the figures print them, so the slider and the map never round differently
+          "labels": [[f"{h[s]:.1f}".replace("-", "−") for s in STATES] for h in hist]}
+path.write_text(path.read_text().replace("</svg>", f'<metadata id="chart-frames">{json.dumps(frames)}</metadata></svg>', 1))
 snap = (1, len(hist) - 1)
 for k in snap:
     p(f"after sweep {k}: A / B / A' / bottom row from / to", f"{hist[k][A]:.1f} / {hist[k][B]:.1f} / {hist[k][A2]:.1f} / {hist[k][4].max():.1f} / {hist[k][4].min():.1f}")

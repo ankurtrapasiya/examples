@@ -121,13 +121,25 @@ p(f"Share of episodes with return {-shortest} (the shortest)", f"{(returns == -s
 
 # --- chart 1: the episode drawn on the grid ---------------------------------------------------
 cs.apply()
+
+
+def grid(ax, size=9):
+    """The 16 cells with their state numbers; the fill of each cell has the gid cell-r-c for the page's reading map."""
+    for cell in range(16):
+        r, c = divmod(cell, 4)
+        shade = cell in TERMINAL
+        ax.add_patch(plt.Rectangle((c, 3 - r), 1, 1, facecolor=cs.GREY, alpha=0.35 if shade else 0, edgecolor="none",
+                                   gid=f"cell-{r}-{c}"))
+        ax.add_patch(plt.Rectangle((c, 3 - r), 1, 1, facecolor="none", edgecolor=cs.INK, lw=0.8))
+        ax.text(c + 0.1, 3 - r + 0.88, "end" if shade else str(cell), fontsize=size, va="top")
+    ax.set_xlim(0, 4)
+    ax.set_ylim(0, 4)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
 fig, ax = plt.subplots(figsize=(5.2, 5.2))
-for cell in range(16):
-    r, c = divmod(cell, 4)
-    shade = cell in TERMINAL
-    ax.add_patch(plt.Rectangle((c, 3 - r), 1, 1, fill=shade, facecolor=cs.GREY, alpha=0.35 if shade else 1,
-                               edgecolor=cs.INK, lw=0.8))
-    ax.text(c + 0.1, 3 - r + 0.88, "end" if shade else str(cell), fontsize=9, va="top")
+grid(ax)
 centre = lambda s: (s % 4 + 0.5, 3 - s // 4 + 0.5)  # noqa: E731
 # small shifts keep the out-and-back moves (steps 0 to 3) from drawing over each other
 shift = {0: (-0.15, 0), 1: (0, -0.15), 2: (0, 0.15), 3: (0, -0.15)}
@@ -145,12 +157,13 @@ for t, (s, a, _, s2) in enumerate(ep):
     ax.text(tx + (0.06 if x0 == x1 else 0), ty + (0.06 if y0 == y1 else 0), str(t), fontsize=9, color=cs.MAROON)
 ax.plot(*centre(START), "o", ms=7, color=cs.BLUE)
 ax.text(centre(START)[0] + 0.1, centre(START)[1] + 0.1, "start", fontsize=9, color=cs.BLUE)
-ax.set_xlim(0, 4)
-ax.set_ylim(0, 4)
-ax.set_aspect("equal")
-ax.axis("off")
 cs.title(ax, f"One episode from state {START}: {T} steps, return {int(G[0])}".replace("-", "−"))
 cs.save(fig, OUT / "episode.svg")
+
+# --- the reading map: the bare grid beside the text (no title; the page labels it) ------------
+fig, ax = plt.subplots(figsize=(3.4, 3.4))
+grid(ax, size=14)
+cs.save(fig, OUT / "map.svg")
 
 # --- chart 2: returns of 10,000 episodes ------------------------------------------------------
 fig, ax = plt.subplots(figsize=(8, 3.8))

@@ -199,6 +199,28 @@ for _ in range(20_000):
     floor.append(t)
 p("shortest-route policy, epsilon-greedy 0.1: mean steps over 20,000 episodes", f"{np.mean(floor):.1f}")
 
+# ------------------------------------------------------------ the reading map beside the text ----
+# The bare maze with its row and column numbers; each open square's fill has the gid cell-r-c, so the
+# page can outline the square a "(r, c)" in the text names. No title: the page labels it.
+fig, ax = plt.subplots(figsize=(4.6, 3.4))
+for r in range(ROWS):
+    for c in range(COLS):
+        x, y = c, ROWS - r - 1
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor=cs.GREY, alpha=0.6 if (r, c) in WALLS else 0,
+                                   edgecolor="none", gid=f"cell-{r}-{c}"))
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor="none", edgecolor=cs.GREY, lw=0.6))
+for (r, c), tag in ((START, "S"), (GOAL, "G")):
+    ax.text(c + 0.5, ROWS - r - 0.5, tag, ha="center", va="center", fontsize=17, fontweight="bold")
+for r in range(ROWS):
+    ax.text(-0.2, ROWS - r - 0.5, str(r), ha="right", va="center", fontsize=16)
+for c in range(COLS):
+    ax.text(c + 0.5, ROWS + 0.15, str(c), ha="center", va="bottom", fontsize=16)
+ax.set_xlim(-0.8, COLS + 0.05)
+ax.set_ylim(-0.05, ROWS + 0.8)
+ax.set_aspect("equal")
+ax.axis("off")
+cs.save(fig, OUT / "map.svg")
+
 # ------------------------------------------------------------ figure 1: halfway through episode 2 ----
 print("\n== seed 0: the greedy actions halfway through episode 2 ==")
 half = {}
