@@ -169,3 +169,75 @@ ax.set_ylim(-0.5, 11)
 cs.title(ax, "Three state values of the random policy, sweep by sweep")
 ax.legend()
 cs.save(fig, OUT / "sweeps.svg")
+
+
+# ------------------------------------------------------------ the grid figures ----
+TAGS = {A: "A", A2: "A′", B: "B", B2: "B′"}
+
+
+def board(ax, V=None, ring=None):
+    """The 5x5 grid, row 1 at the top. With V, each square is tinted by its value (green above 0,
+    maroon below) and shows it to one decimal; `ring` outlines squares the text points at."""
+    top = max(abs(V).max(), 1e-9) if V is not None else 1
+    for r, c in STATES:
+        x, y = c, N - 1 - r
+        fill, alpha = "none", 1
+        if V is not None:
+            fill, alpha = (cs.GREEN if V[r, c] >= 0 else cs.MAROON), 0.08 + 0.5 * abs(V[r, c]) / top
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor=fill, alpha=alpha, edgecolor="none"))
+        ax.add_patch(plt.Rectangle((x, y), 1, 1, facecolor="none", edgecolor=cs.INK, lw=0.8))
+        if (r, c) in TAGS:
+            ax.text(x + 0.08, y + 0.92, TAGS[(r, c)], fontsize=10, fontweight="bold", va="top")
+        if V is not None:
+            ax.text(x + 0.5, y + 0.42, f"{V[r, c]:.1f}".replace("-", "−"), ha="center", va="center", fontsize=11)
+    for r, c in ring or []:
+        ax.add_patch(plt.Rectangle((c + 0.04, N - 1 - r + 0.04), 0.92, 0.92, facecolor="none", edgecolor=cs.BLUE, lw=2.2))
+    for i in range(N):                                   # row numbers on the left, column numbers on top
+        ax.text(-0.15, N - 0.5 - i, str(i + 1), ha="right", va="center", fontsize=9)
+        ax.text(i + 0.5, N + 0.12, str(i + 1), ha="center", va="bottom", fontsize=9)
+    ax.text(-0.15, N + 0.12, "row / column", ha="right", va="bottom", fontsize=8)
+    ax.set_xlim(-0.9, N + 0.1)
+    ax.set_ylim(-0.1, N + 0.5)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def centre_of(s):
+    return s[1] + 0.5, N - 1 - s[0] + 0.5
+
+
+# Figure 1: the rules on the board
+fig, ax = plt.subplots(figsize=(6, 6.2))
+board(ax)
+for s, s2, rew, (lx, ly) in ((A, A2, "+10", (0.5, 1.5)), (B, B2, "+5", (4.5, 3.5))):   # labels in clear squares
+    (x0, y0), (x1, y1) = centre_of(s), centre_of(s2)
+    ax.annotate("", (x1 + 0.1, y1 + 0.15), (x0 + 0.1, y0 - 0.15),
+                arrowprops={"arrowstyle": "-|>", "color": cs.MAROON, "lw": 2, "connectionstyle": "arc3,rad=0.35"})
+    ax.text(lx, ly, f"any action\nfrom {TAGS[s]}:\n{rew}", fontsize=9, color=cs.MAROON, va="center", ha="center")
+cx, cy = centre_of(CENTRE)
+for dx, dy in ((0, 0.42), (0, -0.42), (0.42, 0), (-0.42, 0)):
+    ax.annotate("", (cx + dx, cy + dy), (cx, cy), arrowprops={"arrowstyle": "-|>", "color": cs.BLUE, "lw": 1.6})
+ax.text(cx, cy - 0.62, "a move: reward 0", ha="center", va="top", fontsize=9, color=cs.BLUE)
+kx, ky = centre_of((4, 4))
+ax.annotate("", (kx, ky - 0.18), (kx, ky + 0.25), arrowprops={"arrowstyle": "-|>", "color": cs.AMBER, "lw": 1.6})
+ax.plot([kx - 0.3, kx + 0.3], [ky - 0.5, ky - 0.5], color=cs.AMBER, lw=3)
+ax.text(kx, ky - 0.62, "off the grid: −1, stays", ha="center", va="top", fontsize=9, color=cs.AMBER)
+ax.set_ylim(-0.7, N + 0.5)
+cs.title(ax, "The gridworld's rules: two jumps, ordinary moves and the edge")
+cs.save(fig, OUT / "rules.svg")
+
+# Figure 2: the values of the random policy on the board, the centre's four neighbours ringed
+fig, ax = plt.subplots(figsize=(6, 6.2))
+board(ax, V, ring=[s2 for s2, _ in nb.values()])
+ax.add_patch(plt.Rectangle((CENTRE[1], N - 1 - CENTRE[0]), 1, 1, facecolor="none", edgecolor=cs.INK, lw=2.2, ls="--"))
+cs.title(ax, "The value of each square under the random policy, discount rate 0.9")
+cs.save(fig, OUT / "values.svg")
+
+# Figure 3: the same board after the first sweep
+fig, ax = plt.subplots(figsize=(6, 6.2))
+board(ax, hist[1])
+cs.title(ax, "The value of each square after the first sweep")
+cs.save(fig, OUT / "first-sweep.svg")
+snap = (1, len(hist) - 1)
+for k in snap:
+    p(f"after sweep {k}: A / B / A' / bottom row from / to", f"{hist[k][A]:.1f} / {hist[k][B]:.1f} / {hist[k][A2]:.1f} / {hist[k][4].max():.1f} / {hist[k][4].min():.1f}")
