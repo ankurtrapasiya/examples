@@ -220,7 +220,7 @@ def rewards_on(ax, small=False):
 
 
 # Figure 1: the rules on the board
-fig, ax = plt.subplots(figsize=(6, 6.4))
+fig, ax = plt.subplots(figsize=(6, 5.65))
 board(ax)
 rewards_on(ax)
 cx, cy = centre_of(CENTRE)
@@ -236,7 +236,7 @@ cs.title(ax, "The gridworld's rules: two jumps, ordinary moves and the edge")
 cs.save(fig, OUT / "rules.svg")
 
 # Figure 2: the values of the random policy on the board, the centre's four neighbours ringed
-fig, ax = plt.subplots(figsize=(6, 6.2))
+fig, ax = plt.subplots(figsize=(6, 5.6))
 board(ax, V, ring=[s2 for s2, _ in nb.values()])
 ax.add_patch(plt.Rectangle((CENTRE[1], N - 1 - CENTRE[0]), 1, 1, facecolor="none", edgecolor=cs.INK, lw=2.2, ls="--"))
 cs.title(ax, "The value of each square under the random policy, discount rate 0.9")
@@ -262,7 +262,7 @@ cs.save(fig, OUT / "map-optimal.svg")
 # Figure 3: the board sweep by sweep. The SVG shows sweep 1; every sweep's 25 values ride along as JSON,
 # and the page adds a slider that rewrites each square's number and tint (demo, branch sweep-slider).
 TOP = max(abs(h).max() for h in hist)                    # one colour scale for every sweep
-fig, ax = plt.subplots(figsize=(6, 6.2))
+fig, ax = plt.subplots(figsize=(6, 5.6))
 board(ax, hist[1], top=TOP)
 cs.title(ax, "The value of each square, sweep by sweep")
 path = OUT / "first-sweep.svg"
