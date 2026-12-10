@@ -98,6 +98,10 @@ PAIRS = [("apple", "netflix"), ("apple", "ms"), ("netflix", "ms")]
 for a, b in PAIRS:
     p(f"pair {a} and {b}: correlation", f"{ten[a].corr(ten[b]):+.2f}")
 variance = w @ cov.to_numpy() @ w          # the six terms of the formula, added up
+c = cov.to_numpy()
+terms = [w[i] ** 2 * c[i, i] for i in range(3)] + [2 * w[i] * w[j] * c[i, j] for i, j in [(0, 1), (0, 2), (1, 2)]]
+p("six terms: A, N, M, then pairs AN, AM, NM", f"{' + '.join(f'{t:.4f}' for t in terms)} = {sum(terms):.4f}")
+assert abs(sum(terms) - variance) < 1e-12
 p("variance of the portfolio / its square root", f"{variance:.3f} / {variance ** 0.5:.3f}")
 p("standard deviation of the portfolio's ten daily returns, directly", f"{sd_a:.3f}")
 assert round(variance ** 0.5, 3) == round(sd_a, 3)

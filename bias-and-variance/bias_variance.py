@@ -124,6 +124,8 @@ for m in ["average guess", "fully grown tree"]:
     p(f"{m}: average squared miss", f"{sq.sum():.4f} / 5 = {sq.mean():.2f}")
     p(f"{m}: squared miss of the average prediction", f"({y0:+.2f} - {avg:+.3f})^2 = {(y0 - avg) ** 2:.2f}")
     p(f"{m}: five squared distances from the average", " ".join(f"{s:.4f}" for s in (preds - avg) ** 2))
+    # Exact to six decimals (two-decimal predictions, three-decimal average); four-decimal terms do not add up.
+    p(f"{m}: the same to six decimals / their sum", " ".join(f"{s:.6f}" for s in (preds - avg) ** 2) + f" / {((preds - avg) ** 2).sum():.6f}")
     p(f"{m}: variance", f"{((preds - avg) ** 2).sum():.4f} / 5 = {var:.2f}")
     p(f"{m}: squared miss of the average + variance", f"{(y0 - avg) ** 2:.2f} + {var:.2f} = {(y0 - avg) ** 2 + var:.2f}")
     assert abs(sq.mean() - ((y0 - avg) ** 2 + var)) < 1e-9
