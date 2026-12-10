@@ -197,10 +197,18 @@ def board(ax, V=None, ring=None, top=None, small=False):
         ax.text(-0.15, N - 0.5 - i, str(i + 1), ha="right", va="center", fontsize=12 if small else 11)
         ax.text(i + 0.5, N + 0.12, str(i + 1), ha="center", va="bottom", fontsize=12 if small else 11)
     if not small:
-        ax.text(-0.15, N + 0.12, "row / column", ha="right", va="bottom", fontsize=9)
+        ax.text(-0.15, N + 0.12, "row /\ncolumn", ha="right", va="bottom", fontsize=9, multialignment="right")
     ax.set_xlim(-0.9, N + 0.1)
     ax.set_ylim(-0.1, N + 0.5)
     ax.set_aspect("equal")
+    if not small:
+        # full size: mirror on the right the room the row labels take on the left, so the grid sits centred under its
+        # title; the labels' width in data units changes with the limits, so settle it in a few passes
+        for _ in range(4):
+            ax.figure.canvas.draw()
+            left = min(t.get_window_extent().x0 for t in ax.texts)
+            pad = -ax.transData.inverted().transform((left, 0))[0] + 0.05
+            ax.set_xlim(-pad, N + pad)
     ax.axis("off")
 
 
@@ -220,7 +228,7 @@ def rewards_on(ax, small=False):
 
 
 # Figure 1: the rules on the board
-fig, ax = plt.subplots(figsize=(6, 5.65))
+fig, ax = plt.subplots(figsize=(6, 6.0))
 board(ax)
 rewards_on(ax)
 cx, cy = centre_of(CENTRE)
@@ -231,12 +239,12 @@ kx, ky = centre_of((4, 4))
 ax.annotate("", (kx, ky - 0.5), (kx, ky + 0.1), arrowprops={"arrowstyle": "-|>", "color": cs.AMBER, "lw": 1.6})
 ax.text(N / 2, -0.25, "+10, +5: any action from A or B, and the agent jumps\namber edge: a move into it pays −1, and the agent stays\nany other move: 0",
         ha="center", va="top", fontsize=11, linespacing=1.5)
-ax.set_ylim(-1.5, N + 0.5)
+ax.set_ylim(-1.05, N + 0.5)
 cs.title(ax, "The gridworld's rules: two jumps, ordinary moves and the edge")
 cs.save(fig, OUT / "rules.svg")
 
 # Figure 2: the values of the random policy on the board, the centre's four neighbours ringed
-fig, ax = plt.subplots(figsize=(6, 5.6))
+fig, ax = plt.subplots(figsize=(6, 5.3))
 board(ax, V, ring=[s2 for s2, _ in nb.values()])
 ax.add_patch(plt.Rectangle((CENTRE[1], N - 1 - CENTRE[0]), 1, 1, facecolor="none", edgecolor=cs.INK, lw=2.2, ls="--"))
 cs.title(ax, "The value of each square under the random policy, discount rate 0.9")
@@ -262,7 +270,7 @@ cs.save(fig, OUT / "map-optimal.svg")
 # Figure 3: the board sweep by sweep. The SVG shows sweep 1; every sweep's 25 values ride along as JSON,
 # and the page adds a slider that rewrites each square's number and tint (demo, branch sweep-slider).
 TOP = max(abs(h).max() for h in hist)                    # one colour scale for every sweep
-fig, ax = plt.subplots(figsize=(6, 5.6))
+fig, ax = plt.subplots(figsize=(6, 5.3))
 board(ax, hist[1], top=TOP)
 cs.title(ax, "The value of each square, sweep by sweep")
 path = OUT / "first-sweep.svg"
